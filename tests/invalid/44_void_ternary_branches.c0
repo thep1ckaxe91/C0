@@ -1,0 +1,7 @@
+#use <conio>
+
+int main() {
+    bool condition = true;
+    condition ? printint(1) : printint(2);
+    return 0;
+}

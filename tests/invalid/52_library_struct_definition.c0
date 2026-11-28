@@ -1,0 +1,9 @@
+#use <file>
+
+struct file_t {
+    int value;
+};
+
+int main() {
+    return 0;
+}

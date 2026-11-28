@@ -1,0 +1,6 @@
+typedef int callback(int value);
+
+int main() {
+    callback[] values = alloc_array(callback, 2);
+    return 0;
+}

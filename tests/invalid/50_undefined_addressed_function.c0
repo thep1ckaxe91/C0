@@ -1,0 +1,8 @@
+typedef int callback(int value);
+
+int missing(int value);
+
+int main() {
+    callback* function = &missing;
+    return 0;
+}

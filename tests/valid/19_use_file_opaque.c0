@@ -1,0 +1,6 @@
+#use <file>
+
+int main() {
+    struct file_t* file = NULL;
+    return file == NULL ? 0 : 1;
+}

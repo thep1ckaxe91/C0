@@ -1,7 +1,11 @@
 #include "c0/driver.h"
 #include "parser.tab.hpp"
 #include <cstdio>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
+#include <unordered_set>
+#include <utility>
 
 // Declarations provided by Flex
 typedef void *yyscan_t;
@@ -17,6 +21,186 @@ void yyset_in(FILE *in_str, yyscan_t scanner);
 int yyparse(yyscan_t scanner, c0::Driver *driver);
 
 namespace c0 {
+
+namespace {
+
+bool parse_raw_file(Driver &driver, const std::string &filepath) {
+  driver.set_ast(nullptr);
+  driver.current_file = filepath;
+  driver.column = 1;
+  driver.comment_depth = 0;
+
+  FILE *fp = std::fopen(filepath.c_str(), "r");
+  if (!fp) {
+    driver.report_error(SourceLocation{1, 1},
+                        "Could not open file: " + filepath);
+    return false;
+  }
+
+  yyscan_t scanner;
+  if (yylex_init_extra(&driver, &scanner) != 0) {
+    std::fclose(fp);
+    driver.report_error(SourceLocation{1, 1}, "Failed to initialize scanner");
+    return false;
+  }
+
+  yyset_in(fp, scanner);
+  const int result = yyparse(scanner, &driver);
+  yylex_destroy(scanner);
+  std::fclose(fp);
+  return result == 0;
+}
+
+std::string canonical_path(const std::string &filepath) {
+  std::error_code error;
+  std::filesystem::path absolute =
+      std::filesystem::absolute(filepath, error);
+  if (error) {
+    absolute = std::filesystem::path(filepath);
+  }
+  std::filesystem::path canonical =
+      std::filesystem::weakly_canonical(absolute, error);
+  return (error ? absolute.lexically_normal() : canonical).string();
+}
+
+std::vector<std::string> find_local_uses(const std::string &filepath) {
+  std::ifstream input(filepath);
+  std::vector<std::string> uses;
+  std::string line;
+  bool in_block_comment = false;
+  while (std::getline(input, line)) {
+    std::string visible = line;
+    bool in_string = false;
+    for (std::size_t i = 0; i < visible.size(); ++i) {
+    if (in_block_comment) {
+      const bool closes_comment =
+          visible[i] == '*' && i + 1 < visible.size() &&
+          visible[i + 1] == '/';
+      visible[i] = ' ';
+      if (closes_comment) {
+        visible[i + 1] = ' ';
+        ++i;
+        in_block_comment = false;
+      }
+      continue;
+    }
+    if (in_string) {
+      if (visible[i] == '\\') {
+        ++i;
+      } else if (visible[i] == '"') {
+        in_string = false;
+      }
+      continue;
+    }
+    if (visible[i] == '"') {
+      in_string = true;
+    } else if (visible[i] == '/' && i + 1 < visible.size() &&
+               visible[i + 1] == '/') {
+      for (std::size_t j = i; j < visible.size(); ++j) {
+        visible[j] = ' ';
+      }
+      break;
+    } else if (visible[i] == '/' && i + 1 < visible.size() &&
+               visible[i + 1] == '*') {
+      visible[i] = ' ';
+      visible[i + 1] = ' ';
+      ++i;
+      in_block_comment = true;
+    }
+    }
+
+    const std::size_t directive = visible.find("#use");
+    if (directive == std::string::npos ||
+      visible.find_first_not_of(" \t\r") != directive) {
+    continue;
+    }
+    const std::size_t open_quote = visible.find('"', directive + 4);
+    if (open_quote == std::string::npos) {
+      continue;
+    }
+    const std::size_t close_quote = visible.find('"', open_quote + 1);
+    if (close_quote != std::string::npos) {
+    uses.push_back(
+        visible.substr(open_quote + 1, close_quote - open_quote - 1));
+    }
+  }
+  return uses;
+}
+
+bool expand_file(Driver &driver, const std::string &filepath,
+                 std::unordered_set<std::string> &visited,
+                 std::unordered_set<std::string> &active,
+                 std::vector<TopDecl *> &directives,
+                 std::vector<TopDecl *> &declarations) {
+  const std::string canonical = canonical_path(filepath);
+  if (visited.find(canonical) != visited.end() ||
+      active.find(canonical) != active.end()) {
+    return true;
+  }
+  visited.insert(canonical);
+  active.insert(canonical);
+
+  bool success = true;
+  const std::filesystem::path source_path(canonical);
+  for (const std::string &include : find_local_uses(canonical)) {
+    const std::string included =
+        (source_path.parent_path() / std::filesystem::path(include)).string();
+    const std::string current_file = driver.current_file;
+    std::error_code file_error;
+    if (!std::filesystem::exists(included, file_error) || file_error) {
+      driver.current_file = canonical;
+      driver.report_error(SourceLocation{1, 1},
+                          "Could not resolve local #use file: " + included);
+      success = false;
+    } else if (!expand_file(driver, included, visited, active, directives,
+                            declarations)) {
+      success = false;
+    }
+    driver.current_file = current_file;
+  }
+
+  const std::size_t errors_before = driver.error_count();
+  if (!parse_raw_file(driver, canonical)) {
+    success = false;
+  }
+  Program *parsed = driver.ast();
+  if (parsed == nullptr) {
+    active.erase(canonical);
+    return false;
+  }
+
+  bool saw_non_use = false;
+  for (TopDecl *decl : parsed->decls) {
+    if (decl == nullptr) {
+      continue;
+    }
+    if (decl->ast_kind == ASTKind::UseDirective) {
+      if (saw_non_use) {
+        driver.current_file = canonical;
+        driver.report_error(decl->range.start,
+                            "#use directives must precede all other declarations");
+        success = false;
+      }
+      const auto *use = static_cast<const UseDirective *>(decl);
+      if (use->is_lib) {
+        directives.push_back(decl);
+      } else {
+        directives.push_back(decl);
+      }
+    } else {
+      saw_non_use = true;
+      declarations.push_back(decl);
+    }
+  }
+  if (driver.error_count() != errors_before) {
+    success = false;
+  }
+
+  active.erase(canonical);
+  return success;
+}
+
+} // namespace
 
 Driver::Driver() : arena_(), symbols_(arena_), type_context_(arena_) {}
 Driver::~Driver() = default;
@@ -62,29 +246,17 @@ void Driver::add_type_name(std::string_view name) {
 }
 
 bool Driver::parse_file(const std::string &filepath) {
+  const std::size_t errors_before = error_count();
+  std::unordered_set<std::string> visited;
+  std::unordered_set<std::string> active;
+  std::vector<TopDecl *> directives;
+  std::vector<TopDecl *> declarations;
+  const bool success =
+      expand_file(*this, filepath, visited, active, directives, declarations);
+  directives.insert(directives.end(), declarations.begin(), declarations.end());
+  set_ast(make_node<Program>(std::move(directives)));
   current_file = filepath;
-  column = 1;
-  comment_depth = 0;
-
-  FILE *fp = std::fopen(filepath.c_str(), "r");
-  if (!fp) {
-    report_error(SourceLocation{1, 1}, "Could not open file: " + filepath);
-    return false;
-  }
-
-  yyscan_t scanner;
-  if (yylex_init_extra(this, &scanner) != 0) {
-    std::fclose(fp);
-    report_error(SourceLocation{1, 1}, "Failed to initialize scanner");
-    return false;
-  }
-
-  yyset_in(fp, scanner);
-  int res = yyparse(scanner, this);
-  yylex_destroy(scanner);
-  std::fclose(fp);
-
-  return (res == 0) && diagnostics_.empty();
+  return success && error_count() == errors_before && diagnostics_.empty();
 }
 
 bool Driver::parse_string(const std::string &code,

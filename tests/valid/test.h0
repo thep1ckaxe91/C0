@@ -1,0 +1,5 @@
+typedef int test_int;
+
+int test_header_value() {
+    return 7;
+}
