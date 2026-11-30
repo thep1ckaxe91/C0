@@ -100,10 +100,6 @@ struct TypeChecker::Impl {
     return (id < vec.size()) ? vec[id] : nullptr;
   }
 
-  bool is_struct_declared(SymbolId id) const noexcept {
-    return id < struct_declared.size() && struct_declared[id] != 0;
-  }
-
   FunctionInfo *find_function(SymbolId id) noexcept {
     if (id >= function_index.size() || function_index[id] == 0) {
       return nullptr;
@@ -356,10 +352,9 @@ struct TypeChecker::Impl {
       return types.get_array(resolve_type(type->elem_type));
     case TypeKind::Struct: {
       const SymbolId id = symbols.intern(type->name);
-      if (!is_struct_declared(id)) {
-        report(*type, "unknown struct type '" + type->name + "'");
-        return types.invalid_type();
-      }
+      types.get_or_create_struct_desc(id);
+      ensure_slot(struct_declared, id);
+      struct_declared[id] = 1;
       return types.get_struct(id);
     }
     case TypeKind::Alias: {
@@ -431,24 +426,6 @@ struct TypeChecker::Impl {
 
   void collect_types(Program &program) {
     std::vector<StructFieldDesc> field_descs;
-
-    for (TopDecl *decl : program.decls) {
-      if (decl == nullptr || decl->ast_kind != ASTKind::TypeDef) {
-        continue;
-      }
-      auto *alias = static_cast<TypeDef *>(decl);
-      Type *target = alias->target_type;
-      while (target != nullptr && target->kind == TypeKind::Pointer) {
-        target = target->elem_type;
-      }
-      if (target != nullptr && target->kind == TypeKind::Struct &&
-          target->name == alias->alias_name) {
-        const SymbolId id = symbols.intern(target->name);
-        types.get_or_create_struct_desc(id);
-        ensure_slot(struct_declared, id);
-        struct_declared[id] = 1;
-      }
-    }
 
     for (TopDecl *decl : program.decls) {
       if (!decl) {

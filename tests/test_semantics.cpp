@@ -281,6 +281,26 @@ void test_ast_decoration() {
   CHECK(eq_left->rhs->sem_type == int_ptr);
 }
 
+void test_typedef_forward_declared_struct_tag() {
+  const char *code = R"c0(
+    typedef struct node* list_t;
+
+    int main() {
+        list_t p = NULL;
+        return p == NULL ? 0 : 1;
+    }
+  )c0";
+
+  c0::Driver driver;
+  CHECK(driver.parse_string(code, "forward_struct_typedef_test.c0"));
+  CHECK(!driver.has_errors());
+  CHECK(driver.ast() != nullptr);
+
+  c0::TypeChecker tc(driver);
+  CHECK(tc.check(*driver.ast()));
+  CHECK(!driver.has_errors());
+}
+
 void test_bitset_overflow_definite_init() {
   auto make_many_locals = [](bool init_in_else) {
     std::string src = "int main() {\n";
@@ -343,6 +363,7 @@ int main() {
   test_symbol_table();
   test_type_context();
   test_ast_decoration();
+  test_typedef_forward_declared_struct_tag();
   test_bitset_overflow_definite_init();
   test_library_types_in_parse_string();
   std::cout << "All semantic infrastructure tests passed.\n";
