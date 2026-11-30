@@ -1,6 +1,6 @@
 #use <file>
 
-struct file_t {
+struct file {
     int value;
 };
 

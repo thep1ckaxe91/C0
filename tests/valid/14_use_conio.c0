@@ -2,6 +2,9 @@
 
 int main() {
     printint(42);
-    println();
+    println("done");
+    flush();
+    bool input_done = eof();
+    string line = readline();
     return 0;
 }

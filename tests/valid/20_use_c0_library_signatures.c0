@@ -1,0 +1,36 @@
+#use <conio>
+#use <parse>
+#use <file>
+#use <img>
+#use <rand>
+#use <args>
+#use <string>
+
+int main() {
+    int* parsed_int = parse_int("42", 10);
+    bool* parsed_bool = parse_bool("true");
+
+    file_t file = file_read("input.txt");
+    file_eof(file);
+    file_readline(file);
+    file_close(file);
+
+    image_t image = image_load("image.png");
+    image_width(image);
+    image_height(image);
+
+    rand_t state = init_rand(1);
+    rand(state);
+
+    args_t args = args_parse(0, alloc_array(string, 0));
+    args_count(args);
+    args_get(args, 0);
+
+    string message = string_fromchar('x');
+    println(message);
+    flush();
+    eof();
+    readline();
+
+    return parsed_int == NULL || parsed_bool == NULL ? 1 : 0;
+}

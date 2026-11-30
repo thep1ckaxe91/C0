@@ -70,6 +70,7 @@ struct TypeChecker::Impl {
   // Dense SymbolId-indexed tables (zero string hashing/allocation overhead)
   std::vector<const TypeDef *> aliases;
   std::vector<const FnTypeDef *> function_aliases;
+  std::vector<uint8_t> library_aliases;
   std::vector<uint8_t> struct_declared;
   std::vector<uint8_t> library_structs;
   std::vector<uint8_t> resolving_aliases;
@@ -196,6 +197,32 @@ struct TypeChecker::Impl {
     library_structs[id] = 1;
   }
 
+  void register_library_typedef(const std::string &struct_name,
+                                const std::string &alias_name) {
+    const SymbolId id = symbols.intern(alias_name);
+    ensure_slot(aliases, id);
+    ensure_slot(function_aliases, id);
+    ensure_slot(library_aliases, id);
+    if (library_aliases[id] != 0) {
+      return;
+    }
+    if (aliases[id] != nullptr || function_aliases[id] != nullptr) {
+      driver.report_error(SourceLocation{1, 1},
+                          "conflicting declaration for library type '" +
+                              alias_name + "'");
+      return;
+    }
+
+    Type *struct_type =
+        driver.make_node<Type>(TypeKind::Struct, struct_name);
+    Type *pointer_type =
+        driver.make_node<Type>(TypeKind::Pointer, struct_type);
+    aliases[id] =
+        driver.make_node<TypeDef>(pointer_type, alias_name);
+    library_aliases[id] = 1;
+    driver.add_type_name(alias_name);
+  }
+
   void register_library_function(
       const std::string &name, const SemType *return_type,
       std::initializer_list<const SemType *> parameter_types) {
@@ -242,7 +269,10 @@ struct TypeChecker::Impl {
         register_library_function("printint", void_type, {int_type});
         register_library_function("printchar", void_type, {char_type});
         register_library_function("printbool", void_type, {bool_type});
-        register_library_function("println", void_type, {});
+        register_library_function("println", void_type, {string_type});
+        register_library_function("flush", void_type, {});
+        register_library_function("eof", bool_type, {});
+        register_library_function("readline", string_type, {});
       } else if (use.path == "string") {
         register_library_function("string_length", int_type, {string_type});
         register_library_function("string_charat", char_type,
@@ -253,43 +283,51 @@ struct TypeChecker::Impl {
                                   {string_type, int_type, int_type});
         register_library_function("string_equal", bool_type,
                                   {string_type, string_type});
-        register_library_function("string_from_char", string_type,
+        register_library_function("string_fromchar", string_type,
                                   {char_type});
       } else if (use.path == "parse") {
-        register_library_function("parse_int", int_type, {string_type});
-        register_library_function("parse_bool", bool_type, {string_type});
-        register_library_function("parse_char", char_type, {string_type});
+        register_library_function(
+            "parse_int", types.get_pointer(int_type), {string_type, int_type});
+        register_library_function("parse_bool", types.get_pointer(bool_type),
+                                  {string_type});
       } else if (use.path == "file") {
-        register_library_struct("file_t");
-        const SemType *file_ptr =
-            types.get_pointer(types.get_struct(symbols.intern("file_t")));
-        register_library_function("file_open", file_ptr,
-                                  {string_type, string_type});
-        register_library_function("file_close", void_type, {file_ptr});
-        register_library_function("file_readline", string_type, {file_ptr});
-        register_library_function("file_write", void_type,
-                                  {file_ptr, string_type});
-        register_library_function("file_eof", bool_type, {file_ptr});
+        register_library_struct("file");
+        register_library_typedef("file", "file_t");
+        const SemType *file_handle =
+            types.get_pointer(types.get_struct(symbols.intern("file")));
+        register_library_function("file_read", file_handle, {string_type});
+        register_library_function("file_close", void_type, {file_handle});
+        register_library_function("file_readline", string_type, {file_handle});
+        register_library_function("file_eof", bool_type, {file_handle});
       } else if (use.path == "args") {
-        register_library_function("args_parse", int_type,
+        register_library_struct("args");
+        register_library_typedef("args", "args_t");
+        const SemType *args_handle =
+            types.get_pointer(types.get_struct(symbols.intern("args")));
+        register_library_function("args_parse", args_handle,
                                   {int_type, string_array});
-        register_library_function("args_get", string_type, {int_type});
-        register_library_function("args_count", int_type, {});
+        register_library_function("args_get", string_type,
+                                  {args_handle, int_type});
+        register_library_function("args_count", int_type, {args_handle});
       } else if (use.path == "rand") {
-        register_library_function("rand", int_type, {});
-        register_library_function("srand", void_type, {int_type});
+        register_library_struct("rand");
+        register_library_typedef("rand", "rand_t");
+        const SemType *rand_handle =
+            types.get_pointer(types.get_struct(symbols.intern("rand")));
+        register_library_function("init_rand", rand_handle, {int_type});
+        register_library_function("rand", int_type, {rand_handle});
       } else if (use.path == "util") {
         register_library_function("abs", int_type, {int_type});
         register_library_function("min", int_type, {int_type, int_type});
         register_library_function("max", int_type, {int_type, int_type});
       } else if (use.path == "img") {
-        register_library_struct("image_t");
+        register_library_struct("image");
+        register_library_typedef("image", "image_t");
         const SemType *image_ptr =
-            types.get_pointer(types.get_struct(symbols.intern("image_t")));
+            types.get_pointer(types.get_struct(symbols.intern("image")));
         register_library_function("image_load", image_ptr, {string_type});
         register_library_function("image_width", int_type, {image_ptr});
         register_library_function("image_height", int_type, {image_ptr});
-        register_library_function("image_free", void_type, {image_ptr});
       } else {
         report(*decl, "unknown C0 library '" + use.path + "'");
       }
@@ -628,6 +666,7 @@ struct TypeChecker::Impl {
   void reset_state(Program &program) {
     aliases.clear();
     function_aliases.clear();
+    library_aliases.clear();
     struct_declared.clear();
     library_structs.clear();
     resolving_aliases.clear();

@@ -319,6 +319,24 @@ void test_bitset_overflow_definite_init() {
   }
 }
 
+void test_library_types_in_parse_string() {
+  const char *code = R"c0(
+    #use <file>
+
+    int main() {
+        file_t file = file_read("input.txt");
+        file_close(file);
+        return file == NULL ? 0 : 1;
+    }
+  )c0";
+
+  c0::Driver driver;
+  CHECK(driver.parse_string(code, "library_type_test.c0"));
+  c0::TypeChecker tc(driver);
+  CHECK(tc.check(*driver.ast()));
+  CHECK(!driver.has_errors());
+}
+
 } // namespace
 
 int main() {
@@ -326,6 +344,7 @@ int main() {
   test_type_context();
   test_ast_decoration();
   test_bitset_overflow_definite_init();
+  test_library_types_in_parse_string();
   std::cout << "All semantic infrastructure tests passed.\n";
   return 0;
 }

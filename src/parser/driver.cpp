@@ -4,6 +4,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <sstream>
 #include <unordered_set>
 #include <utility>
 
@@ -63,8 +64,19 @@ std::string canonical_path(const std::string &filepath) {
   return (error ? absolute.lexically_normal() : canonical).string();
 }
 
-std::vector<std::string> find_local_uses(const std::string &filepath) {
-  std::ifstream input(filepath);
+void register_library_type_names(Driver &driver, const std::string &library) {
+  if (library == "file") {
+    driver.add_type_name("file_t");
+  } else if (library == "img") {
+    driver.add_type_name("image_t");
+  } else if (library == "rand") {
+    driver.add_type_name("rand_t");
+  } else if (library == "args") {
+    driver.add_type_name("args_t");
+  }
+}
+
+std::vector<std::string> scan_uses(Driver &driver, std::istream &input) {
   std::vector<std::string> uses;
   std::string line;
   bool in_block_comment = false;
@@ -112,19 +124,37 @@ std::vector<std::string> find_local_uses(const std::string &filepath) {
     const std::size_t directive = visible.find("#use");
     if (directive == std::string::npos ||
       visible.find_first_not_of(" \t\r") != directive) {
-    continue;
+      continue;
     }
+
+    const std::size_t open_angle = visible.find('<', directive + 4);
+    if (open_angle != std::string::npos) {
+      const std::size_t close_angle = visible.find('>', open_angle + 1);
+      if (close_angle != std::string::npos) {
+        register_library_type_names(
+            driver,
+            visible.substr(open_angle + 1, close_angle - open_angle - 1));
+      }
+      continue;
+    }
+
     const std::size_t open_quote = visible.find('"', directive + 4);
     if (open_quote == std::string::npos) {
       continue;
     }
     const std::size_t close_quote = visible.find('"', open_quote + 1);
     if (close_quote != std::string::npos) {
-    uses.push_back(
-        visible.substr(open_quote + 1, close_quote - open_quote - 1));
+      uses.push_back(
+          visible.substr(open_quote + 1, close_quote - open_quote - 1));
     }
   }
   return uses;
+}
+
+std::vector<std::string> find_local_uses(Driver &driver,
+                                         const std::string &filepath) {
+  std::ifstream input(filepath);
+  return scan_uses(driver, input);
 }
 
 bool expand_file(Driver &driver, const std::string &filepath,
@@ -142,7 +172,7 @@ bool expand_file(Driver &driver, const std::string &filepath,
 
   bool success = true;
   const std::filesystem::path source_path(canonical);
-  for (const std::string &include : find_local_uses(canonical)) {
+  for (const std::string &include : find_local_uses(driver, canonical)) {
     const std::string included =
         (source_path.parent_path() / std::filesystem::path(include)).string();
     const std::string current_file = driver.current_file;
@@ -264,6 +294,8 @@ bool Driver::parse_string(const std::string &code,
   current_file = sourcename;
   column = 1;
   comment_depth = 0;
+  std::istringstream input(code);
+  scan_uses(*this, input);
 
   yyscan_t scanner;
   if (yylex_init_extra(this, &scanner) != 0) {
