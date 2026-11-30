@@ -222,8 +222,10 @@ struct TypeChecker::Impl {
   void register_library_function(
       const std::string &name, const SemType *return_type,
       std::initializer_list<const SemType *> parameter_types) {
-    const std::vector<const SemType *> params(parameter_types);
-    const SemType *signature = types.get_function(return_type, params);
+    const SemType *signature = types.get_function(
+        return_type,
+        std::span<const SemType *const>(parameter_types.begin(),
+                                        parameter_types.size()));
     const SymbolId id = symbols.intern(name);
     ensure_slot(function_index, id);
     if (function_index[id] == 0) {

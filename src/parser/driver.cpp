@@ -180,7 +180,6 @@ std::vector<std::string> scan_uses(Driver &driver, std::istream &input) {
 
 bool expand_file(Driver &driver, const std::string &filepath,
                  std::unordered_set<std::string> &visited,
-                 std::unordered_set<std::string> &active,
                  std::vector<TopDecl *> &directives,
                  std::vector<TopDecl *> &declarations);
 
@@ -188,17 +187,14 @@ bool expand_source(Driver &driver, const std::string &code,
                    const std::string &filepath,
                    bool parse_from_file,
                    std::unordered_set<std::string> &visited,
-                   std::unordered_set<std::string> &active,
                    std::vector<TopDecl *> &directives,
                    std::vector<TopDecl *> &declarations) {
   const std::string canonical = canonical_path(filepath);
-  if (visited.find(canonical) != visited.end() ||
-      active.find(canonical) != active.end()) {
+  if (visited.find(canonical) != visited.end()) {
     return true;
   }
 
   visited.insert(canonical);
-  active.insert(canonical);
 
   bool success = true;
   const std::filesystem::path source_path(canonical);
@@ -213,7 +209,7 @@ bool expand_source(Driver &driver, const std::string &code,
       driver.report_error(SourceLocation{1, 1},
                           "Could not resolve local #use file: " + included);
       success = false;
-    } else if (!expand_file(driver, included, visited, active, directives,
+    } else if (!expand_file(driver, included, visited, directives,
                             declarations)) {
       success = false;
     }
@@ -228,7 +224,6 @@ bool expand_source(Driver &driver, const std::string &code,
   }
   Program *parsed = driver.ast();
   if (parsed == nullptr) {
-    active.erase(canonical);
     return false;
   }
 
@@ -244,12 +239,7 @@ bool expand_source(Driver &driver, const std::string &code,
                             "#use directives must precede all other declarations");
         success = false;
       }
-      const auto *use = static_cast<const UseDirective *>(decl);
-      if (use->is_lib) {
-        directives.push_back(decl);
-      } else {
-        directives.push_back(decl);
-      }
+      directives.push_back(decl);
     } else {
       saw_non_use = true;
       declarations.push_back(decl);
@@ -259,18 +249,15 @@ bool expand_source(Driver &driver, const std::string &code,
     success = false;
   }
 
-  active.erase(canonical);
   return success;
 }
 
 bool expand_file(Driver &driver, const std::string &filepath,
                  std::unordered_set<std::string> &visited,
-                 std::unordered_set<std::string> &active,
                  std::vector<TopDecl *> &directives,
                  std::vector<TopDecl *> &declarations) {
   const std::string canonical = canonical_path(filepath);
-  if (visited.find(canonical) != visited.end() ||
-      active.find(canonical) != active.end()) {
+  if (visited.find(canonical) != visited.end()) {
     return true;
   }
 
@@ -281,8 +268,8 @@ bool expand_file(Driver &driver, const std::string &filepath,
   }
   const std::string code((std::istreambuf_iterator<char>(input)),
                          std::istreambuf_iterator<char>());
-  return expand_source(driver, code, canonical, true, visited, active,
-                       directives, declarations);
+  return expand_source(driver, code, canonical, true, visited, directives,
+                       declarations);
 }
 
 } // namespace
@@ -333,11 +320,10 @@ void Driver::add_type_name(std::string_view name) {
 bool Driver::parse_file(const std::string &filepath) {
   const std::size_t errors_before = error_count();
   std::unordered_set<std::string> visited;
-  std::unordered_set<std::string> active;
   std::vector<TopDecl *> directives;
   std::vector<TopDecl *> declarations;
   const bool success =
-      expand_file(*this, filepath, visited, active, directives, declarations);
+      expand_file(*this, filepath, visited, directives, declarations);
   directives.insert(directives.end(), declarations.begin(), declarations.end());
   set_ast(make_node<Program>(std::move(directives)));
   current_file = filepath;
@@ -348,12 +334,11 @@ bool Driver::parse_string(const std::string &code,
                           const std::string &sourcename) {
   const std::size_t errors_before = error_count();
   std::unordered_set<std::string> visited;
-  std::unordered_set<std::string> active;
   std::vector<TopDecl *> directives;
   std::vector<TopDecl *> declarations;
   const bool success =
-      expand_source(*this, code, sourcename, false, visited, active,
-                    directives, declarations);
+      expand_source(*this, code, sourcename, false, visited, directives,
+                    declarations);
   directives.insert(directives.end(), declarations.begin(), declarations.end());
   set_ast(make_node<Program>(std::move(directives)));
   current_file = sourcename;
