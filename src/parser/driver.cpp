@@ -79,20 +79,27 @@ void register_library_type_names(Driver &driver, const std::string &library) {
 std::vector<std::string> scan_uses(Driver &driver, std::istream &input) {
   std::vector<std::string> uses;
   std::string line;
-  bool in_block_comment = false;
+  int comment_depth = 0;
   while (std::getline(input, line)) {
     std::string visible = line;
     bool in_string = false;
     for (std::size_t i = 0; i < visible.size(); ++i) {
-    if (in_block_comment) {
+    if (comment_depth > 0) {
+      const bool opens_comment =
+          visible[i] == '/' && i + 1 < visible.size() &&
+          visible[i + 1] == '*';
       const bool closes_comment =
           visible[i] == '*' && i + 1 < visible.size() &&
           visible[i + 1] == '/';
       visible[i] = ' ';
-      if (closes_comment) {
+      if (opens_comment) {
         visible[i + 1] = ' ';
         ++i;
-        in_block_comment = false;
+        ++comment_depth;
+      } else if (closes_comment) {
+        visible[i + 1] = ' ';
+        ++i;
+        --comment_depth;
       }
       continue;
     }
@@ -117,7 +124,7 @@ std::vector<std::string> scan_uses(Driver &driver, std::istream &input) {
       visible[i] = ' ';
       visible[i + 1] = ' ';
       ++i;
-      in_block_comment = true;
+      ++comment_depth;
     }
     }
 
