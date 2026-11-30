@@ -390,6 +390,11 @@ struct TypeChecker::Impl {
     if (ret->is_large()) {
       report(declaration, "functions cannot return a struct type");
     }
+    if (ret->is_valid() && ret->is_function()) {
+      report(declaration,
+             "functions cannot return a function type; use a pointer to a "
+             "function type");
+    }
     std::vector<SymbolId> parameter_names;
     parameter_names.reserve(params.size());
     for (const ParamDecl *param : params) {
