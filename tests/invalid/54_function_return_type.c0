@@ -1,0 +1,7 @@
+typedef int op(int x);
+
+op bad();
+
+int main() {
+    return 0;
+}

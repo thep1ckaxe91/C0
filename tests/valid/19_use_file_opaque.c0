@@ -1,0 +1,7 @@
+#use <file>
+
+int main() {
+    file_t file = file_read("input.txt");
+    file_close(file);
+    return file == NULL ? 0 : 1;
+}

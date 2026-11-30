@@ -1,0 +1,18 @@
+#use <conio>
+#use <parse>
+#use <file>
+#use <img>
+#use <rand>
+
+int main() {
+    file_t file = NULL;
+    image_t image = NULL;
+    parse_int("42");
+    parse_char("x");
+    file_open("input.txt", "r");
+    file_write(file, "data");
+    image_free(image);
+    srand(1);
+    println();
+    return 0;
+}

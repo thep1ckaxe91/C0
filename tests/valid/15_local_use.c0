@@ -1,0 +1,6 @@
+#use "test.h0"
+
+int main() {
+    test_int value = test_header_value();
+    return value == 7 ? 0 : 1;
+}

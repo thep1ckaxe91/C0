@@ -141,7 +141,7 @@ inline c0::SourceRange make_range(const YYLTYPE& loc) {
 %type <field_val> field
 %type <type_val> type base_type
 %type <stmt_list_val> stmt_list
-%type <stmt_val> stmt simple opt_simple
+%type <stmt_val> stmt simple simple_no_decl opt_simple opt_for_step
 %type <asnop_val> asnop
 %type <exp_val> exp opt_exp
 %type <exp_list_val> opt_arg_list arg_list
@@ -374,7 +374,7 @@ stmt:
     {
         $$ = driver->make_node<c0::WhileStmt>($3, $5, make_range(@$));
     }
-  | KW_FOR '(' opt_simple ';' exp ';' opt_simple ')' stmt
+  | KW_FOR '(' opt_simple ';' exp ';' opt_for_step ')' stmt
     {
         $$ = driver->make_node<c0::ForStmt>($3, $5, $7, $9, make_range(@$));
     }
@@ -404,6 +404,8 @@ stmt:
     }
   | ';'
     {
+        driver->report_error(make_range(@$).start,
+                             "empty statements are not allowed; use an empty block");
         $$ = nullptr;
     }
   | error ';'
@@ -424,6 +426,17 @@ opt_simple:
         $$ = nullptr;
     }
   | simple
+    {
+        $$ = $1;
+    }
+;
+
+opt_for_step:
+    /* empty */
+    {
+        $$ = nullptr;
+    }
+  | simple_no_decl
     {
         $$ = $1;
     }
@@ -453,6 +466,25 @@ simple:
   | type IDENTIFIER '=' exp
     {
         $$ = driver->make_node<c0::VarDeclStmt>($1, *$2, $4, make_range(@$));
+    }
+;
+
+simple_no_decl:
+    exp
+    {
+        $$ = driver->make_node<c0::ExprStmt>($1, make_range(@$));
+    }
+  | exp asnop exp
+    {
+        $$ = driver->make_node<c0::AssignStmt>($1, $2, $3, make_range(@$));
+    }
+  | exp INC_OP
+    {
+        $$ = driver->make_node<c0::IncDecStmt>($1, true, make_range(@$));
+    }
+  | exp DEC_OP
+    {
+        $$ = driver->make_node<c0::IncDecStmt>($1, false, make_range(@$));
     }
 ;
 

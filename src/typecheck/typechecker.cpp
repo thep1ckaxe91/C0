@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <initializer_list>
 #include <span>
 #include <string>
 #include <vector>
@@ -41,6 +42,8 @@ struct TypeChecker::Impl {
   struct FunctionInfo {
     const SemType *signature{nullptr};
     bool defined{false};
+    bool is_library{false};
+    bool referenced{false};
     const FnDef *def_node{nullptr};
     const FnDecl *decl_node{nullptr};
   };
@@ -67,7 +70,9 @@ struct TypeChecker::Impl {
   // Dense SymbolId-indexed tables (zero string hashing/allocation overhead)
   std::vector<const TypeDef *> aliases;
   std::vector<const FnTypeDef *> function_aliases;
+  std::vector<uint8_t> library_aliases;
   std::vector<uint8_t> struct_declared;
+  std::vector<uint8_t> library_structs;
   std::vector<uint8_t> resolving_aliases;
   std::vector<uint32_t> function_index; // SymbolId -> index+1 in functions
   std::vector<FunctionInfo> functions;
@@ -93,10 +98,6 @@ struct TypeChecker::Impl {
   template <typename Ptr>
   Ptr lookup_dense(const std::vector<Ptr> &vec, SymbolId id) const noexcept {
     return (id < vec.size()) ? vec[id] : nullptr;
-  }
-
-  bool is_struct_declared(SymbolId id) const noexcept {
-    return id < struct_declared.size() && struct_declared[id] != 0;
   }
 
   FunctionInfo *find_function(SymbolId id) noexcept {
@@ -183,6 +184,154 @@ struct TypeChecker::Impl {
     return types.get_function(ret, resolved_params, nominal_name);
   }
 
+  void register_library_struct(const std::string &name) {
+    const SymbolId id = symbols.intern(name);
+    types.get_or_create_struct_desc(id);
+    ensure_slot(struct_declared, id);
+    ensure_slot(library_structs, id);
+    struct_declared[id] = 1;
+    library_structs[id] = 1;
+  }
+
+  void register_library_typedef(const std::string &struct_name,
+                                const std::string &alias_name) {
+    const SymbolId id = symbols.intern(alias_name);
+    ensure_slot(aliases, id);
+    ensure_slot(function_aliases, id);
+    ensure_slot(library_aliases, id);
+    if (library_aliases[id] != 0) {
+      return;
+    }
+    if (aliases[id] != nullptr || function_aliases[id] != nullptr) {
+      driver.report_error(SourceLocation{1, 1},
+                          "conflicting declaration for library type '" +
+                              alias_name + "'");
+      return;
+    }
+
+    Type *struct_type =
+        driver.make_node<Type>(TypeKind::Struct, struct_name);
+    Type *pointer_type =
+        driver.make_node<Type>(TypeKind::Pointer, struct_type);
+    aliases[id] =
+        driver.make_node<TypeDef>(pointer_type, alias_name);
+    library_aliases[id] = 1;
+    driver.add_type_name(alias_name);
+  }
+
+  void register_library_function(
+      const std::string &name, const SemType *return_type,
+      std::initializer_list<const SemType *> parameter_types) {
+    const SemType *signature = types.get_function(
+        return_type,
+        std::span<const SemType *const>(parameter_types.begin(),
+                                        parameter_types.size()));
+    const SymbolId id = symbols.intern(name);
+    ensure_slot(function_index, id);
+    if (function_index[id] == 0) {
+      functions.push_back(
+          FunctionInfo{signature, false, true, false, nullptr, nullptr});
+      function_index[id] = static_cast<uint32_t>(functions.size());
+      return;
+    }
+
+    FunctionInfo &existing = functions[function_index[id] - 1];
+    if (!TypeContext::same_type(existing.signature, signature)) {
+      driver.report_error(SourceLocation{1, 1},
+                          "conflicting declarations for library function '" +
+                              name + "'");
+      return;
+    }
+    existing.is_library = true;
+  }
+
+  void register_library_declarations(Program &program) {
+    for (const TopDecl *decl : program.decls) {
+      if (decl == nullptr || decl->ast_kind != ASTKind::UseDirective) {
+        continue;
+      }
+      const auto &use = static_cast<const UseDirective &>(*decl);
+      if (!use.is_lib) {
+        continue;
+      }
+
+      const SemType *void_type = types.void_type();
+      const SemType *int_type = types.int_type();
+      const SemType *char_type = types.char_type();
+      const SemType *bool_type = types.bool_type();
+      const SemType *string_type = types.string_type();
+      const SemType *string_array = types.get_array(string_type);
+
+      if (use.path == "conio") {
+        register_library_function("print", void_type, {string_type});
+        register_library_function("printint", void_type, {int_type});
+        register_library_function("printchar", void_type, {char_type});
+        register_library_function("printbool", void_type, {bool_type});
+        register_library_function("println", void_type, {string_type});
+        register_library_function("flush", void_type, {});
+        register_library_function("eof", bool_type, {});
+        register_library_function("readline", string_type, {});
+      } else if (use.path == "string") {
+        register_library_function("string_length", int_type, {string_type});
+        register_library_function("string_charat", char_type,
+                                  {string_type, int_type});
+        register_library_function("string_join", string_type,
+                                  {string_type, string_type});
+        register_library_function("string_sub", string_type,
+                                  {string_type, int_type, int_type});
+        register_library_function("string_equal", bool_type,
+                                  {string_type, string_type});
+        register_library_function("string_fromchar", string_type,
+                                  {char_type});
+      } else if (use.path == "parse") {
+        register_library_function(
+            "parse_int", types.get_pointer(int_type), {string_type, int_type});
+        register_library_function("parse_bool", types.get_pointer(bool_type),
+                                  {string_type});
+      } else if (use.path == "file") {
+        register_library_struct("file");
+        register_library_typedef("file", "file_t");
+        const SemType *file_handle =
+            types.get_pointer(types.get_struct(symbols.intern("file")));
+        register_library_function("file_read", file_handle, {string_type});
+        register_library_function("file_close", void_type, {file_handle});
+        register_library_function("file_readline", string_type, {file_handle});
+        register_library_function("file_eof", bool_type, {file_handle});
+      } else if (use.path == "args") {
+        register_library_struct("args");
+        register_library_typedef("args", "args_t");
+        const SemType *args_handle =
+            types.get_pointer(types.get_struct(symbols.intern("args")));
+        register_library_function("args_parse", args_handle,
+                                  {int_type, string_array});
+        register_library_function("args_get", string_type,
+                                  {args_handle, int_type});
+        register_library_function("args_count", int_type, {args_handle});
+      } else if (use.path == "rand") {
+        register_library_struct("rand");
+        register_library_typedef("rand", "rand_t");
+        const SemType *rand_handle =
+            types.get_pointer(types.get_struct(symbols.intern("rand")));
+        register_library_function("init_rand", rand_handle, {int_type});
+        register_library_function("rand", int_type, {rand_handle});
+      } else if (use.path == "util") {
+        register_library_function("abs", int_type, {int_type});
+        register_library_function("min", int_type, {int_type, int_type});
+        register_library_function("max", int_type, {int_type, int_type});
+      } else if (use.path == "img") {
+        register_library_struct("image");
+        register_library_typedef("image", "image_t");
+        const SemType *image_ptr =
+            types.get_pointer(types.get_struct(symbols.intern("image")));
+        register_library_function("image_load", image_ptr, {string_type});
+        register_library_function("image_width", int_type, {image_ptr});
+        register_library_function("image_height", int_type, {image_ptr});
+      } else {
+        report(*decl, "unknown C0 library '" + use.path + "'");
+      }
+    }
+  }
+
   const SemType *resolve_type(const Type *type) {
     if (type == nullptr) {
       return types.invalid_type();
@@ -205,10 +354,9 @@ struct TypeChecker::Impl {
       return types.get_array(resolve_type(type->elem_type));
     case TypeKind::Struct: {
       const SymbolId id = symbols.intern(type->name);
-      if (!is_struct_declared(id)) {
-        report(*type, "unknown struct type '" + type->name + "'");
-        return types.invalid_type();
-      }
+      types.get_or_create_struct_desc(id);
+      ensure_slot(struct_declared, id);
+      struct_declared[id] = 1;
       return types.get_struct(id);
     }
     case TypeKind::Alias: {
@@ -244,6 +392,13 @@ struct TypeChecker::Impl {
     if (ret->is_large()) {
       report(declaration, "functions cannot return a struct type");
     }
+    if (ret->is_valid() && ret->is_function()) {
+      report(declaration,
+             "functions cannot return a function type; use a pointer to a "
+             "function type");
+    }
+    std::vector<SymbolId> parameter_names;
+    parameter_names.reserve(params.size());
     for (const ParamDecl *param : params) {
       const SemType *param_type = resolve_type(param->type);
       if (param_type->is_large()) {
@@ -253,6 +408,13 @@ struct TypeChecker::Impl {
         report(*param,
                "function parameters cannot have a function type; use a "
                "pointer to a function type");
+      }
+      const SymbolId id = symbols.intern(param->name);
+      if (std::find(parameter_names.begin(), parameter_names.end(), id) !=
+          parameter_names.end()) {
+        report(*param, "duplicate parameter name '" + param->name + "'");
+      } else {
+        parameter_names.push_back(id);
       }
     }
   }
@@ -283,11 +445,6 @@ struct TypeChecker::Impl {
         types.get_or_create_struct_desc(id);
         ensure_slot(struct_declared, id);
         struct_declared[id] = 1;
-        if (lookup_dense(aliases, id) != nullptr ||
-            lookup_dense(function_aliases, id) != nullptr) {
-          report(*struct_decl,
-                 "duplicate struct declaration '" + struct_decl->name + "'");
-        }
         break;
       }
       case ASTKind::StructDef: {
@@ -299,9 +456,9 @@ struct TypeChecker::Impl {
         ensure_slot(struct_declared, id);
         struct_declared[id] = 1;
 
-        if (lookup_dense(aliases, id) != nullptr ||
-            lookup_dense(function_aliases, id) != nullptr) {
-          report(*struct_def, "duplicate type name '" + struct_def->name + "'");
+        if (id < library_structs.size() && library_structs[id] != 0) {
+          report(*struct_def,
+                 "structs declared in libraries cannot be defined");
         }
         const bool already_defined = desc->defined;
         if (already_defined) {
@@ -346,8 +503,7 @@ struct TypeChecker::Impl {
         auto *alias = static_cast<TypeDef *>(decl);
         const SymbolId id = symbols.intern(alias->alias_name);
         if (lookup_dense(aliases, id) != nullptr ||
-            lookup_dense(function_aliases, id) != nullptr ||
-            is_struct_declared(id)) {
+            lookup_dense(function_aliases, id) != nullptr) {
           report(*alias, "duplicate type name '" + alias->alias_name + "'");
         } else {
           ensure_slot(aliases, id);
@@ -359,8 +515,7 @@ struct TypeChecker::Impl {
         auto *fn_alias = static_cast<FnTypeDef *>(decl);
         const SymbolId id = symbols.intern(fn_alias->name);
         if (lookup_dense(aliases, id) != nullptr ||
-            lookup_dense(function_aliases, id) != nullptr ||
-            is_struct_declared(id)) {
+            lookup_dense(function_aliases, id) != nullptr) {
           report(*fn_alias, "duplicate type name '" + fn_alias->name + "'");
         } else {
           ensure_slot(function_aliases, id);
@@ -390,6 +545,19 @@ struct TypeChecker::Impl {
   }
 
   void collect_functions(Program &program) {
+    for (std::size_t i = 0; i < function_index.size(); ++i) {
+      const SymbolId id = static_cast<SymbolId>(i);
+      if ((lookup_dense(aliases, id) != nullptr ||
+           lookup_dense(function_aliases, id) != nullptr) &&
+          function_index[id] != 0 &&
+          functions[function_index[id] - 1].is_library) {
+        driver.report_error(SourceLocation{1, 1},
+                            "library function '" +
+                                std::string(symbols.resolve(id)) +
+                                "' conflicts with a typedef name");
+      }
+    }
+
     for (TopDecl *decl : program.decls) {
       if (!decl) {
         continue;
@@ -414,6 +582,11 @@ struct TypeChecker::Impl {
       const SymbolId id = symbols.intern(name);
       const SemType *signature = function_signature(ret_type, params);
       check_function_signature(ret_type, params, *decl);
+      if (lookup_dense(aliases, id) != nullptr ||
+          lookup_dense(function_aliases, id) != nullptr) {
+        report(*decl, "function '" + name +
+                          "' conflicts with a typedef name");
+      }
 
       if (function_decl) {
         function_decl->symbol_id = id;
@@ -425,7 +598,8 @@ struct TypeChecker::Impl {
 
       ensure_slot(function_index, id);
       if (function_index[id] == 0) {
-        functions.push_back(FunctionInfo{signature, false, nullptr, function_decl});
+        functions.push_back(
+            FunctionInfo{signature, false, false, false, nullptr, function_decl});
         function_index[id] = static_cast<uint32_t>(functions.size());
       } else {
         FunctionInfo &existing = functions[function_index[id] - 1];
@@ -439,7 +613,9 @@ struct TypeChecker::Impl {
 
       if (function_def != nullptr) {
         FunctionInfo &info = functions[function_index[id] - 1];
-        if (info.defined) {
+        if (info.is_library) {
+          report(*function_def, "cannot define library function '" + name + "'");
+        } else if (info.defined) {
           report(*function_def,
                  "duplicate definition of function '" + name + "'");
         } else {
@@ -474,7 +650,9 @@ struct TypeChecker::Impl {
   void reset_state(Program &program) {
     aliases.clear();
     function_aliases.clear();
+    library_aliases.clear();
     struct_declared.clear();
+    library_structs.clear();
     resolving_aliases.clear();
     function_index.clear();
     functions.clear();
@@ -510,6 +688,7 @@ struct TypeChecker::Impl {
       }
     }
 
+    register_library_declarations(program);
     collect_types(program);
     collect_functions(program);
     check_main();
@@ -517,6 +696,27 @@ struct TypeChecker::Impl {
     for (TopDecl *decl : program.decls) {
       if (decl && decl->ast_kind == ASTKind::FnDef) {
         check_function(*static_cast<FnDef *>(decl));
+      }
+    }
+
+    for (std::size_t i = 0; i < function_index.size(); ++i) {
+      if (function_index[i] == 0) {
+        continue;
+      }
+      const FunctionInfo &function = functions[function_index[i] - 1];
+      if (!function.is_library && function.referenced && !function.defined) {
+        const ASTNode *source = function.decl_node != nullptr
+                                    ? static_cast<const ASTNode *>(function.decl_node)
+                                    : static_cast<const ASTNode *>(function.def_node);
+        if (source != nullptr) {
+          report(*source, "referenced function '" +
+                              std::string(symbols.resolve(
+                                  static_cast<SymbolId>(i))) +
+                              "' is not defined");
+        } else {
+          driver.report_error(SourceLocation{1, 1},
+                              "referenced function is not defined");
+        }
       }
     }
 
@@ -657,7 +857,12 @@ struct TypeChecker::Impl {
 
     case ASTKind::ExprStmt: {
       auto &expr_stmt = static_cast<ExprStmt &>(statement);
-      check_expression(*expr_stmt.expr);
+      const SemType *type = check_expression(*expr_stmt.expr);
+      if (type->is_valid() &&
+          (type->is_large() || type->is_function())) {
+        report(expr_stmt,
+               "expression statements require a small type or void");
+      }
       return false;
     }
 
@@ -699,6 +904,10 @@ struct TypeChecker::Impl {
         report(*loop.cond, "for condition must have type bool");
       }
       if (loop.step != nullptr) {
+        if (loop.step->ast_kind == ASTKind::VarDeclStmt) {
+          report(*loop.step,
+                 "for-loop step cannot contain a variable declaration");
+        }
         check_statement(*loop.step);
       }
       ++loop_depth;
@@ -802,7 +1011,8 @@ struct TypeChecker::Impl {
         var.symbol_kind = SymbolKind::Function;
         var.resolved_fn_def = fn->def_node;
         var.resolved_fn_decl = fn->decl_node;
-        var.sem_type = fn->signature;
+        report(var, "function name is not a value; use it as a call or with '&'");
+        var.sem_type = types.invalid_type();
         return var.sem_type;
       }
       report(var, "undeclared identifier '" + var.name + "'");
@@ -885,12 +1095,7 @@ struct TypeChecker::Impl {
           const SymbolId id = symbols.intern(fn_var->name);
           if (lookup_variable(id) == nullptr) {
             if (FunctionInfo *found = find_function(id)) {
-              if (!found->defined) {
-                report(unary, "cannot take the address of undefined function '" +
-                                  fn_var->name + "'");
-                unary.sem_type = types.invalid_type();
-                return unary.sem_type;
-              }
+              found->referenced = true;
               fn_var->symbol_id = id;
               fn_var->symbol_kind = SymbolKind::Function;
               fn_var->resolved_fn_def = found->def_node;
@@ -953,6 +1158,17 @@ struct TypeChecker::Impl {
       if (!condition->is_bool()) {
         report(*ternary.cond, "conditional expression condition must be bool");
       }
+      if ((true_type->is_valid() &&
+           (true_type->is_large() || true_type->is_void() ||
+            true_type->is_function())) ||
+          (false_type->is_valid() &&
+           (false_type->is_large() || false_type->is_void() ||
+            false_type->is_function()))) {
+        report(ternary,
+               "conditional expression branches must have small types");
+        ternary.sem_type = types.invalid_type();
+        return ternary.sem_type;
+      }
       if (true_type->is_null() && false_type->is_null()) {
         ternary.sem_type = types.null_type();
         return ternary.sem_type;
@@ -984,7 +1200,26 @@ struct TypeChecker::Impl {
 
     case ASTKind::CallExp: {
       auto &call = static_cast<CallExp &>(expression);
-      const SemType *callee = check_expression(*call.callee);
+      const SemType *callee = nullptr;
+      if (call.callee->ast_kind == ASTKind::VarExp) {
+        auto &var = static_cast<VarExp &>(*call.callee);
+        const SymbolId id = symbols.intern(var.name);
+        if (lookup_variable(id) != nullptr) {
+          callee = check_expression(var);
+        } else if (FunctionInfo *fn = find_function(id)) {
+          fn->referenced = true;
+          var.symbol_id = id;
+          var.symbol_kind = SymbolKind::Function;
+          var.resolved_fn_def = fn->def_node;
+          var.resolved_fn_decl = fn->decl_node;
+          var.sem_type = fn->signature;
+          callee = fn->signature;
+        } else {
+          callee = check_expression(var);
+        }
+      } else {
+        callee = check_expression(*call.callee);
+      }
       const SemType *signature = nullptr;
       if (callee->is_function()) {
         signature = callee;
@@ -1113,6 +1348,11 @@ struct TypeChecker::Impl {
         allocation.sem_type = types.invalid_type();
         return allocation.sem_type;
       }
+      if (allocated->is_function()) {
+        report(allocation, "cannot allocate a function type");
+        allocation.sem_type = types.invalid_type();
+        return allocation.sem_type;
+      }
       if (allocated->is_undefined_struct()) {
         report(allocation, "cannot allocate an undefined struct");
         allocation.sem_type = types.invalid_type();
@@ -1131,6 +1371,11 @@ struct TypeChecker::Impl {
       const SemType *element = resolve_type(allocation.alloc_type);
       if (element->is_void()) {
         report(allocation, "cannot allocate an array of void");
+        allocation.sem_type = types.invalid_type();
+        return allocation.sem_type;
+      }
+      if (element->is_function()) {
+        report(allocation, "cannot allocate an array of function type");
         allocation.sem_type = types.invalid_type();
         return allocation.sem_type;
       }

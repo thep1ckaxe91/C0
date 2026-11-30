@@ -1,0 +1,10 @@
+struct item {
+    int value;
+};
+
+int main() {
+    struct item* item_ptr = alloc(struct item);
+    bool condition = true;
+    condition ? *item_ptr : *item_ptr;
+    return 0;
+}

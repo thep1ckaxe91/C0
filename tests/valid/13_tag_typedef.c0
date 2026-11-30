@@ -1,0 +1,6 @@
+typedef struct s* s;
+
+int main() {
+    s value = NULL;
+    return value == NULL ? 0 : 1;
+}

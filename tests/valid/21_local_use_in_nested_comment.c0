@@ -1,0 +1,6 @@
+/* outer /* inner */
+#use "missing.h0"
+*/
+int main() {
+    return 0;
+}

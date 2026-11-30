@@ -1,0 +1,8 @@
+int target() {
+    return 0;
+}
+
+int main() {
+    bool same = target == target;
+    return same ? 0 : 1;
+}

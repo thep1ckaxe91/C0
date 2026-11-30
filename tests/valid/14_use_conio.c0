@@ -1,0 +1,10 @@
+#use <conio>
+
+int main() {
+    printint(42);
+    println("done");
+    flush();
+    bool input_done = eof();
+    string line = readline();
+    return 0;
+}

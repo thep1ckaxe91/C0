@@ -1,0 +1,5 @@
+#use <string>
+
+int main() {
+    return string_length("hello") == 5 ? 0 : 1;
+}

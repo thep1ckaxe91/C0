@@ -1,0 +1,9 @@
+struct item {
+    int value;
+};
+
+int main() {
+    struct item* item_ptr = alloc(struct item);
+    *item_ptr;
+    return 0;
+}

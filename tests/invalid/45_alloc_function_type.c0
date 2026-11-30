@@ -1,0 +1,6 @@
+typedef int callback(int value);
+
+int main() {
+    callback* value = alloc(callback);
+    return 0;
+}

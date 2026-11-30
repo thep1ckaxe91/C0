@@ -1,0 +1,5 @@
+#use "test_shared.h0"
+
+int right_value() {
+    return shared_value();
+}

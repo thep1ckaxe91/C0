@@ -1,0 +1,6 @@
+#use "test_left.h0"
+#use "test_right.h0"
+
+int main() {
+    return left_value() + right_value() == 6 ? 0 : 1;
+}
