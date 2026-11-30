@@ -357,6 +357,23 @@ void test_library_types_in_parse_string() {
   CHECK(!driver.has_errors());
 }
 
+void test_local_use_in_parse_string() {
+  const char *code = R"c0(
+    #use "test.h0"
+
+    int main() {
+        test_int value = test_header_value();
+        return value == 7 ? 0 : 1;
+    }
+  )c0";
+
+  c0::Driver driver;
+  CHECK(driver.parse_string(code, "tests/valid/15_local_use.c0"));
+  c0::TypeChecker tc(driver);
+  CHECK(tc.check(*driver.ast()));
+  CHECK(!driver.has_errors());
+}
+
 } // namespace
 
 int main() {
@@ -366,6 +383,7 @@ int main() {
   test_typedef_forward_declared_struct_tag();
   test_bitset_overflow_definite_init();
   test_library_types_in_parse_string();
+  test_local_use_in_parse_string();
   std::cout << "All semantic infrastructure tests passed.\n";
   return 0;
 }

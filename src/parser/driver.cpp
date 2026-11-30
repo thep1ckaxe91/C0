@@ -52,6 +52,26 @@ bool parse_raw_file(Driver &driver, const std::string &filepath) {
   return result == 0;
 }
 
+bool parse_raw_string(Driver &driver, const std::string &code,
+                      const std::string &sourcename) {
+  driver.set_ast(nullptr);
+  driver.current_file = sourcename;
+  driver.column = 1;
+  driver.comment_depth = 0;
+
+  yyscan_t scanner;
+  if (yylex_init_extra(&driver, &scanner) != 0) {
+    driver.report_error(SourceLocation{1, 1}, "Failed to initialize scanner");
+    return false;
+  }
+
+  YY_BUFFER_STATE buf = yy_scan_string(code.c_str(), scanner);
+  const int result = yyparse(scanner, &driver);
+  yy_delete_buffer(buf, scanner);
+  yylex_destroy(scanner);
+  return result == 0;
+}
+
 std::string canonical_path(const std::string &filepath) {
   std::error_code error;
   std::filesystem::path absolute =
@@ -158,34 +178,38 @@ std::vector<std::string> scan_uses(Driver &driver, std::istream &input) {
   return uses;
 }
 
-std::vector<std::string> find_local_uses(Driver &driver,
-                                         const std::string &filepath) {
-  std::ifstream input(filepath);
-  return scan_uses(driver, input);
-}
-
 bool expand_file(Driver &driver, const std::string &filepath,
                  std::unordered_set<std::string> &visited,
                  std::unordered_set<std::string> &active,
                  std::vector<TopDecl *> &directives,
-                 std::vector<TopDecl *> &declarations) {
+                 std::vector<TopDecl *> &declarations);
+
+bool expand_source(Driver &driver, const std::string &code,
+                   const std::string &filepath,
+                   bool parse_from_file,
+                   std::unordered_set<std::string> &visited,
+                   std::unordered_set<std::string> &active,
+                   std::vector<TopDecl *> &directives,
+                   std::vector<TopDecl *> &declarations) {
   const std::string canonical = canonical_path(filepath);
   if (visited.find(canonical) != visited.end() ||
       active.find(canonical) != active.end()) {
     return true;
   }
+
   visited.insert(canonical);
   active.insert(canonical);
 
   bool success = true;
   const std::filesystem::path source_path(canonical);
-  for (const std::string &include : find_local_uses(driver, canonical)) {
+  std::istringstream source(code);
+  for (const std::string &include : scan_uses(driver, source)) {
     const std::string included =
         (source_path.parent_path() / std::filesystem::path(include)).string();
     const std::string current_file = driver.current_file;
     std::error_code file_error;
     if (!std::filesystem::exists(included, file_error) || file_error) {
-      driver.current_file = canonical;
+      driver.current_file = filepath;
       driver.report_error(SourceLocation{1, 1},
                           "Could not resolve local #use file: " + included);
       success = false;
@@ -197,7 +221,9 @@ bool expand_file(Driver &driver, const std::string &filepath,
   }
 
   const std::size_t errors_before = driver.error_count();
-  if (!parse_raw_file(driver, canonical)) {
+  const bool parsed_ok = parse_from_file ? parse_raw_file(driver, filepath)
+                                         : parse_raw_string(driver, code, filepath);
+  if (!parsed_ok) {
     success = false;
   }
   Program *parsed = driver.ast();
@@ -213,7 +239,7 @@ bool expand_file(Driver &driver, const std::string &filepath,
     }
     if (decl->ast_kind == ASTKind::UseDirective) {
       if (saw_non_use) {
-        driver.current_file = canonical;
+        driver.current_file = filepath;
         driver.report_error(decl->range.start,
                             "#use directives must precede all other declarations");
         success = false;
@@ -235,6 +261,28 @@ bool expand_file(Driver &driver, const std::string &filepath,
 
   active.erase(canonical);
   return success;
+}
+
+bool expand_file(Driver &driver, const std::string &filepath,
+                 std::unordered_set<std::string> &visited,
+                 std::unordered_set<std::string> &active,
+                 std::vector<TopDecl *> &directives,
+                 std::vector<TopDecl *> &declarations) {
+  const std::string canonical = canonical_path(filepath);
+  if (visited.find(canonical) != visited.end() ||
+      active.find(canonical) != active.end()) {
+    return true;
+  }
+
+  std::ifstream input(canonical);
+  if (!input.is_open()) {
+    parse_raw_file(driver, canonical);
+    return false;
+  }
+  const std::string code((std::istreambuf_iterator<char>(input)),
+                         std::istreambuf_iterator<char>());
+  return expand_source(driver, code, canonical, true, visited, active,
+                       directives, declarations);
 }
 
 } // namespace
@@ -298,24 +346,18 @@ bool Driver::parse_file(const std::string &filepath) {
 
 bool Driver::parse_string(const std::string &code,
                           const std::string &sourcename) {
+  const std::size_t errors_before = error_count();
+  std::unordered_set<std::string> visited;
+  std::unordered_set<std::string> active;
+  std::vector<TopDecl *> directives;
+  std::vector<TopDecl *> declarations;
+  const bool success =
+      expand_source(*this, code, sourcename, false, visited, active,
+                    directives, declarations);
+  directives.insert(directives.end(), declarations.begin(), declarations.end());
+  set_ast(make_node<Program>(std::move(directives)));
   current_file = sourcename;
-  column = 1;
-  comment_depth = 0;
-  std::istringstream input(code);
-  scan_uses(*this, input);
-
-  yyscan_t scanner;
-  if (yylex_init_extra(this, &scanner) != 0) {
-    report_error(SourceLocation{1, 1}, "Failed to initialize scanner");
-    return false;
-  }
-
-  YY_BUFFER_STATE buf = yy_scan_string(code.c_str(), scanner);
-  int res = yyparse(scanner, this);
-  yy_delete_buffer(buf, scanner);
-  yylex_destroy(scanner);
-
-  return (res == 0) && diagnostics_.empty();
+  return success && error_count() == errors_before && diagnostics_.empty();
 }
 
 } // namespace c0
