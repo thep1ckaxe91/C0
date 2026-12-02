@@ -69,6 +69,9 @@ add_executable(c0c ${SOURCES})
 
 add_executable(test_arena tests/test_arena.cpp src/memory/arena.cpp)
 
+add_executable(test_runtime tests/test_runtime.c runtime/c0_runtime.c)
+target_compile_definitions(test_runtime PRIVATE C0_RUNTIME_NO_MAIN)
+
 add_executable(test_semantics
     tests/test_semantics.cpp
     src/ast/ast.cpp
