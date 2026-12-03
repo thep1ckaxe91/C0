@@ -1,0 +1,15 @@
+#use <conio>
+
+int main() {
+    int folded = 2 * 3 + 4;
+    int value = folded + 0;
+    value = value * 1;
+    if (false) {
+        value = 999;
+        printint(999);
+        println("");
+    }
+    printint(value);
+    println("");
+    return value - 10;
+}

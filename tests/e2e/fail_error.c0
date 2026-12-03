@@ -1,0 +1,4 @@
+int main() {
+    error("fail");
+    return 0;
+}
