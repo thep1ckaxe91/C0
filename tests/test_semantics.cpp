@@ -7,6 +7,7 @@
 
 #include <cstdlib>
 #include <iostream>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -374,6 +375,61 @@ void test_local_use_in_parse_string() {
   CHECK(!driver.has_errors());
 }
 
+void test_symbol_table_dump() {
+  const char *code = R"c0(
+    typedef int callback(int value);
+    int main() {
+      int outer = 1;
+      for (int i = 0; i < 1; i = i + 1) {
+        int nested = outer;
+      }
+      callback* cb = [](int value) -> int { return value; };
+      return cb(outer);
+    }
+  )c0";
+
+  c0::Driver driver;
+  CHECK(driver.parse_string(code, "symtab_test.c0"));
+  CHECK(!driver.has_errors());
+  c0::TypeChecker tc(driver);
+  CHECK(tc.check(*driver.ast()));
+
+  std::ostringstream first_dump;
+  tc.dump_symbol_table(first_dump);
+  const std::string output = first_dump.str();
+  CHECK(output.find("function alias callback: (int) -> int") !=
+        std::string::npos);
+  CHECK(output.find("main:\n    slot_id=0 kind=local name=outer type=int") !=
+        std::string::npos);
+  CHECK(output.find("slot_id=1 kind=local name=i type=int") !=
+        std::string::npos);
+  CHECK(output.find("slot_id=2 kind=local name=nested type=int") !=
+        std::string::npos);
+  CHECK(output.find("__c0_lambda_0:\n    slot_id=0 kind=param name=value type=int") !=
+        std::string::npos);
+  CHECK(output.find("decl_loc=") != std::string::npos);
+
+  const bool repeated_check_ok = tc.check(*driver.ast());
+  if (!repeated_check_ok) {
+    driver.print_diagnostics(std::cerr);
+  }
+  CHECK(repeated_check_ok);
+  std::ostringstream second_dump;
+  tc.dump_symbol_table(second_dump);
+  CHECK(first_dump.str() == second_dump.str());
+
+  const char *struct_code =
+      "struct point { int x; };\nint main() { return 0; }\n";
+  c0::Driver struct_driver;
+  CHECK(struct_driver.parse_string(struct_code, "symtab_struct_test.c0"));
+  c0::TypeChecker struct_tc(struct_driver);
+  CHECK(struct_tc.check(*struct_driver.ast()));
+  std::ostringstream struct_dump;
+  struct_tc.dump_symbol_table(struct_dump);
+  CHECK(struct_dump.str().find("struct point {") != std::string::npos);
+  CHECK(struct_dump.str().find("int x;") != std::string::npos);
+}
+
 } // namespace
 
 int main() {
@@ -384,6 +440,7 @@ int main() {
   test_bitset_overflow_definite_init();
   test_library_types_in_parse_string();
   test_local_use_in_parse_string();
+  test_symbol_table_dump();
   std::cout << "All semantic infrastructure tests passed.\n";
   return 0;
 }

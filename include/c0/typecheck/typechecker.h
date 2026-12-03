@@ -1,5 +1,6 @@
 #pragma once
 
+#include <iosfwd>
 #include <memory>
 
 namespace c0 {
@@ -16,6 +17,7 @@ public:
   TypeChecker &operator=(const TypeChecker &) = delete;
 
   bool check(Program &program);
+  void dump_symbol_table(std::ostream &os) const;
 
 private:
   struct Impl;
