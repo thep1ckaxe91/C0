@@ -8,6 +8,7 @@ void print_usage(const char* prog) {
     std::cout << "Usage: " << prog << " [options] <file.c0>\n"
               << "Options:\n"
               << "  --dump-ast       Print AST to stdout upon successful parse\n"
+              << "  --dump-symtab    Print symbol table after successful typechecking\n"
               << "  --benchmark <N>  Run parsing and typechecking N times in-process for profiling\n"
               << "  -h, --help       Show this help message\n";
 }
@@ -20,12 +21,15 @@ int main(int argc, char* argv[]) {
 
     std::string filepath;
     bool dump_ast = false;
+    bool dump_symtab = false;
     int benchmark_iters = 1;
 
     for (int i = 1; i < argc; ++i) {
         std::string arg = argv[i];
         if (arg == "--dump-ast") {
             dump_ast = true;
+        } else if (arg == "--dump-symtab") {
+            dump_symtab = true;
         } else if (arg == "--benchmark" && i + 1 < argc) {
             benchmark_iters = std::stoi(argv[++i]);
         } else if (arg == "-h" || arg == "--help") {
@@ -94,6 +98,9 @@ int main(int argc, char* argv[]) {
 
     if (dump_ast && driver.ast()) {
         driver.ast()->dump(std::cout);
+    }
+    if (dump_symtab) {
+        type_checker.dump_symbol_table(std::cout);
     }
 
     return 0;

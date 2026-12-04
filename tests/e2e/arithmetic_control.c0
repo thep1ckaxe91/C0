@@ -1,0 +1,80 @@
+#use <conio>
+
+bool mark_side_effect() {
+    printint(99);
+    println("");
+    return true;
+}
+
+int fibonacci(int n) {
+    if (n < 2) {
+        return n;
+    } else {
+        return fibonacci(n - 1) + fibonacci(n - 2);
+    }
+}
+
+int main() {
+    int a = 17;
+    int b = 5;
+    printint(a + b);
+    println("");
+    printint(a - b);
+    println("");
+    printint(a * b);
+    println("");
+    printint(a / b);
+    println("");
+    printint(a % b);
+    println("");
+    printint(-a / b);
+    println("");
+    printint(-a % b);
+    println("");
+    printint(3 << 2);
+    println("");
+    printint(-16 >> 2);
+    println("");
+    printint(6 & 3);
+    println("");
+    printint(6 ^ 3);
+    println("");
+    printint(6 | 3);
+    println("");
+    printint(true ? 11 : 12);
+    println("");
+
+    printbool(false && mark_side_effect());
+    println("");
+    printbool(true || mark_side_effect());
+    println("");
+
+    int total = 0;
+    int i = 0;
+    while (i < 6) {
+        i++;
+        if (i == 3) {
+            continue;
+        }
+        if (i == 6) {
+            break;
+        }
+        total += i;
+    }
+    printint(total);
+    println("");
+
+    int for_total = 0;
+    for (int j = 0; j < 5; j++) {
+        if (j == 2) {
+            continue;
+        } else {
+            for_total += j;
+        }
+    }
+    printint(for_total);
+    println("");
+    printint(fibonacci(8));
+    println("");
+    return 0;
+}

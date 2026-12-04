@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <initializer_list>
+#include <ostream>
 #include <span>
 #include <string>
 #include <vector>
@@ -36,6 +37,49 @@ void concretize_null(Exp *expr, const SemType *target) noexcept {
   }
 }
 
+std::string format_sem_type(const SemType *type,
+                           const SymbolTable &symbols) {
+  if (type == nullptr) {
+    return "<unknown>";
+  }
+  switch (type->kind) {
+  case SemTypeKind::Invalid:
+    return "<invalid>";
+  case SemTypeKind::Null:
+    return "null";
+  case SemTypeKind::Void:
+    return "void";
+  case SemTypeKind::Int:
+    return "int";
+  case SemTypeKind::Bool:
+    return "bool";
+  case SemTypeKind::Char:
+    return "char";
+  case SemTypeKind::String:
+    return "string";
+  case SemTypeKind::Pointer:
+    if (type->elem != nullptr && type->elem->is_function()) {
+      return "(" + format_sem_type(type->elem, symbols) + ")*";
+    }
+    return format_sem_type(type->elem, symbols) + "*";
+  case SemTypeKind::Array:
+    return format_sem_type(type->elem, symbols) + "[]";
+  case SemTypeKind::Struct:
+    return "struct " + std::string(symbols.resolve(type->struct_desc->name));
+  case SemTypeKind::Function: {
+    std::string result = "(";
+    for (uint32_t i = 0; i < type->param_count; ++i) {
+      if (i != 0) {
+        result += ", ";
+      }
+      result += format_sem_type(type->params[i], symbols);
+    }
+    return result + ") -> " + format_sem_type(type->return_type, symbols);
+  }
+  }
+  return "<unknown>";
+}
+
 } // namespace
 
 struct TypeChecker::Impl {
@@ -53,6 +97,17 @@ struct TypeChecker::Impl {
     uint32_t slot_id{kInvalidSlot};
     SymbolKind kind{SymbolKind::LocalVar};
     uint32_t scope_depth{0};
+    SourceLocation decl_loc;
+  };
+
+  struct SymbolRecord {
+    std::string owner;
+    std::string name;
+    const SemType *type{nullptr};
+    uint32_t slot_id{kInvalidSlot};
+    SymbolKind kind{SymbolKind::LocalVar};
+    uint32_t scope_depth{0};
+    SourceLocation decl_loc;
   };
 
   struct ScopeTrailEntry {
@@ -81,6 +136,7 @@ struct TypeChecker::Impl {
   std::vector<VarBinding> active_vars;
   std::vector<ScopeTrailEntry> scope_trail;
   std::vector<std::size_t> scope_marks;
+  std::vector<SymbolRecord> recorded_symbols;
   uint32_t current_scope_depth{0};
   uint32_t scope_floor_depth{0};
 
@@ -89,6 +145,7 @@ struct TypeChecker::Impl {
   bool checking_function{false};
   uint32_t current_local_count{0};
   uint32_t next_lambda_id{0};
+  std::string current_owner_name;
   Program *current_program{nullptr};
 
   void report(const ASTNode &node, const std::string &message) {
@@ -158,7 +215,12 @@ struct TypeChecker::Impl {
 
     out_slot = current_local_count++;
     scope_trail.push_back({id, existing});
-    active_vars[id] = VarBinding{type, out_slot, kind, current_scope_depth};
+    const SourceLocation decl_loc = node.range.start;
+    active_vars[id] =
+        VarBinding{type, out_slot, kind, current_scope_depth, decl_loc};
+    recorded_symbols.push_back(SymbolRecord{current_owner_name, name, type,
+                                             out_slot, kind,
+                                             current_scope_depth, decl_loc});
     return true;
   }
 
@@ -659,6 +721,7 @@ struct TypeChecker::Impl {
     active_vars.clear();
     scope_trail.clear();
     scope_marks.clear();
+    recorded_symbols.clear();
     current_scope_depth = 0;
     scope_floor_depth = 0;
     loop_depth = 0;
@@ -666,6 +729,7 @@ struct TypeChecker::Impl {
     checking_function = false;
     current_local_count = 0;
     next_lambda_id = 0;
+    current_owner_name.clear();
     current_program = &program;
     program.hoisted_lambdas.clear();
   }
@@ -743,6 +807,7 @@ struct TypeChecker::Impl {
   }
 
   void check_function(FnDef &function) {
+    current_owner_name = function.name;
     enter_scope();
     const SemType *sig = function.fn_sig;
     current_return_type =
@@ -1407,7 +1472,9 @@ struct TypeChecker::Impl {
       const bool previous_checking_function = checking_function;
       const uint32_t previous_loop_depth = loop_depth;
       const uint32_t previous_local_count = current_local_count;
+      const std::string previous_owner_name = current_owner_name;
 
+      current_owner_name = std::string(symbols.resolve(synth));
       enter_scope();
       scope_floor_depth = current_scope_depth;
       current_return_type =
@@ -1433,6 +1500,7 @@ struct TypeChecker::Impl {
       checking_function = previous_checking_function;
       loop_depth = previous_loop_depth;
       current_local_count = previous_local_count;
+      current_owner_name = previous_owner_name;
 
       lambda.sem_type = types.get_pointer(signature);
       return lambda.sem_type;
@@ -1444,6 +1512,158 @@ struct TypeChecker::Impl {
       return expression.sem_type;
     }
   }
+
+  void dump_symbol_table(std::ostream &os) {
+    os << "Global symbols\n";
+    if (current_program != nullptr) {
+      std::vector<std::string> printed_functions;
+      std::vector<std::string> printed_structs;
+      for (const TopDecl *decl : current_program->decls) {
+        if (decl == nullptr) {
+          continue;
+        }
+        switch (decl->ast_kind) {
+        case ASTKind::StructDecl: {
+          const std::string &name = static_cast<const StructDecl *>(decl)->name;
+          if (std::find(printed_structs.begin(), printed_structs.end(), name) ==
+              printed_structs.end()) {
+            printed_structs.push_back(name);
+            os << "  struct " << name << ";\n";
+          }
+          break;
+        }
+        case ASTKind::StructDef: {
+          const auto *struct_def = static_cast<const StructDef *>(decl);
+          printed_structs.push_back(struct_def->name);
+          os << "  struct " << struct_def->name << " {\n";
+          for (const FieldDecl *field : struct_def->fields) {
+            os << "    " << format_sem_type(field->sem_type, symbols) << " "
+               << field->name << ";\n";
+          }
+          os << "  }\n";
+          break;
+        }
+        case ASTKind::FnDecl:
+        case ASTKind::FnDef: {
+          const bool is_definition = decl->ast_kind == ASTKind::FnDef;
+          const auto *fn_decl = is_definition
+                                    ? nullptr
+                                    : static_cast<const FnDecl *>(decl);
+          const auto *fn_def = is_definition
+                                   ? static_cast<const FnDef *>(decl)
+                                   : nullptr;
+          const std::string &name = is_definition ? fn_def->name : fn_decl->name;
+          if (std::find(printed_functions.begin(), printed_functions.end(),
+                        name) != printed_functions.end()) {
+            break;
+          }
+          printed_functions.push_back(name);
+          const SemType *signature =
+              is_definition ? fn_def->fn_sig : fn_decl->fn_sig;
+          os << "  function " << name << ": "
+             << format_sem_type(signature, symbols) << "\n";
+          break;
+        }
+        case ASTKind::TypeDef: {
+          const auto *alias = static_cast<const TypeDef *>(decl);
+          const SemType *alias_type = resolve_type(alias->target_type);
+          os << "  typedef " << alias->alias_name << " = "
+             << format_sem_type(alias_type, symbols) << "\n";
+          break;
+        }
+        case ASTKind::FnTypeDef: {
+          const auto *alias = static_cast<const FnTypeDef *>(decl);
+          const SemType *signature =
+              function_signature(alias->return_type, alias->params,
+                                 symbols.find(alias->name));
+          os << "  function alias " << alias->name << ": "
+             << format_sem_type(signature, symbols) << "\n";
+          break;
+        }
+        default:
+          break;
+        }
+      }
+      for (std::size_t i = 0; i < library_structs.size(); ++i) {
+        if (library_structs[i] == 0) {
+          continue;
+        }
+        const std::string name(
+            symbols.resolve(static_cast<SymbolId>(i)));
+        if (std::find(printed_structs.begin(), printed_structs.end(), name) ==
+            printed_structs.end()) {
+          printed_structs.push_back(name);
+          os << "  struct " << name << ";\n";
+        }
+      }
+      for (std::size_t i = 0; i < library_aliases.size(); ++i) {
+        if (library_aliases[i] == 0) {
+          continue;
+        }
+        const TypeDef *alias = lookup_dense(
+            aliases, static_cast<SymbolId>(i));
+        if (alias != nullptr) {
+          os << "  typedef " << symbols.resolve(static_cast<SymbolId>(i))
+             << " = " << format_sem_type(resolve_type(alias->target_type),
+                                          symbols)
+             << "\n";
+        }
+      }
+      for (std::size_t i = 0; i < function_index.size(); ++i) {
+        if (function_index[i] == 0) {
+          continue;
+        }
+        const FunctionInfo &function = functions[function_index[i] - 1];
+        const std::string name(symbols.resolve(static_cast<SymbolId>(i)));
+        if (function.is_library &&
+            std::find(printed_functions.begin(), printed_functions.end(),
+                      name) == printed_functions.end()) {
+          printed_functions.push_back(name);
+          os << "  function " << name << ": "
+             << format_sem_type(function.signature, symbols) << "\n";
+        }
+      }
+    }
+
+    os << "Function locals\n";
+    std::vector<std::string> owners;
+    if (current_program != nullptr) {
+      for (const TopDecl *decl : current_program->decls) {
+        if (decl != nullptr && decl->ast_kind == ASTKind::FnDef) {
+          const std::string &name = static_cast<const FnDef *>(decl)->name;
+          if (std::find(owners.begin(), owners.end(), name) == owners.end()) {
+            owners.push_back(name);
+          }
+        }
+      }
+      for (const LambdaExp *lambda : current_program->hoisted_lambdas) {
+        const std::string name(symbols.resolve(lambda->synthesized_name));
+        if (std::find(owners.begin(), owners.end(), name) == owners.end()) {
+          owners.push_back(name);
+        }
+      }
+    }
+    for (const SymbolRecord &record : recorded_symbols) {
+      if (std::find(owners.begin(), owners.end(), record.owner) == owners.end()) {
+        owners.push_back(record.owner);
+      }
+    }
+    for (const std::string &owner : owners) {
+      os << "  " << owner << ":\n";
+      for (const SymbolRecord &record : recorded_symbols) {
+        if (record.owner != owner) {
+          continue;
+        }
+        os << "    slot_id=" << record.slot_id << " kind="
+           << (record.kind == SymbolKind::Param ? "param" : "local")
+           << " name=" << record.name
+           << " type=" << format_sem_type(record.type, symbols)
+           << " scope_depth=" << record.scope_depth << " decl_loc="
+           << record.decl_loc.line << ":" << record.decl_loc.col << "\n";
+      }
+    }
+  }
+
 };
 
 TypeChecker::TypeChecker(Driver &driver)
@@ -1452,5 +1672,9 @@ TypeChecker::TypeChecker(Driver &driver)
 TypeChecker::~TypeChecker() = default;
 
 bool TypeChecker::check(Program &program) { return impl_->check(program); }
+
+void TypeChecker::dump_symbol_table(std::ostream &os) const {
+  impl_->dump_symbol_table(os);
+}
 
 } // namespace c0

@@ -1,0 +1,40 @@
+#use <conio>
+#use <string>
+#use <parse>
+#use <rand>
+#use <util>
+
+int main() {
+    string joined = string_join("hello ", "world");
+    print("prefix:");
+    println(joined);
+    println(string_sub("compiler", 1, 4));
+    printint(string_length(joined));
+    println("");
+    printbool(string_equal(joined, "hello world"));
+    println("");
+
+    int* parsed_number = parse_int("42", 10);
+    bool* parsed_true = parse_bool("true");
+    int* bad_number = parse_int("not-a-number", 10);
+    bool* bad_bool = parse_bool("maybe");
+    printint(*parsed_number);
+    println("");
+    printbool(*parsed_true);
+    println("");
+    printbool(bad_number == NULL && bad_bool == NULL);
+    println("");
+
+    rand_t state = init_rand(1);
+    int random_value = rand(state);
+    printbool(random_value >= 0);
+    println("");
+
+    printint(abs(-7));
+    println("");
+    printint(min(3, 8));
+    println("");
+    printint(max(3, 8));
+    println("");
+    return 0;
+}

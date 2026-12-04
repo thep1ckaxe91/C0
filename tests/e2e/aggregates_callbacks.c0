@@ -1,0 +1,53 @@
+#use <conio>
+#use <string>
+
+struct child {
+    int value;
+};
+
+struct record {
+    int number;
+    bool enabled;
+    string label;
+    struct child* nested;
+};
+
+typedef int transform_fn(int value);
+
+int increment(int value) {
+    return value + 1;
+}
+
+int apply(transform_fn* fn, int value) {
+    return (*fn)(value);
+}
+
+int main() {
+    struct record* item = alloc(struct record);
+    printint(item->number);
+    println("");
+    printbool(item->enabled);
+    println("");
+    printbool(string_equal(item->label, ""));
+    println("");
+
+    item->nested = alloc(struct child);
+    item->nested->value = 40;
+    struct record[] items = alloc_array(struct record, 2);
+    items[0].number = 2;
+    printint(item->nested->value + items[0].number);
+    println("");
+
+    transform_fn* fn = &increment;
+    printint(apply(fn, 4));
+    println("");
+    printint(fn(5));
+    println("");
+
+    transform_fn* twice = [](int value) -> int {
+        return value * 2;
+    };
+    printint((*twice)(6));
+    println("");
+    return 0;
+}

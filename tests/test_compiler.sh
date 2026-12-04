@@ -42,6 +42,17 @@ if [[ -x "${BUILD_DIR}/test_arena" ]]; then
     fi
 fi
 
+if [[ -x "${BUILD_DIR}/test_runtime" ]]; then
+    TOTAL=$((TOTAL + 1))
+    if timeout 5s "${BUILD_DIR}/test_runtime" > /dev/null 2>&1; then
+        echo -e "  [PASS] C0 Runtime unit tests"
+        PASSED=$((PASSED + 1))
+    else
+        echo -e "  ${RED}[FAIL]${NC} C0 Runtime unit tests failed"
+        FAILED=$((FAILED + 1))
+    fi
+fi
+
 if [[ -x "${BUILD_DIR}/test_semantics" ]]; then
     TOTAL=$((TOTAL + 1))
     if timeout 5s "${BUILD_DIR}/test_semantics" > /dev/null 2>&1; then
