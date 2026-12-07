@@ -48,6 +48,7 @@ flex_target(
     C0Lexer
     ${CMAKE_CURRENT_SOURCE_DIR}/src/parser/lexer.l
     ${CMAKE_CURRENT_BINARY_DIR}/lexer.yy.cpp
+    DEFINES_FILE ${CMAKE_CURRENT_BINARY_DIR}/lexer.yy.hpp
 )
 
 add_flex_bison_dependency(C0Lexer C0Parser)
