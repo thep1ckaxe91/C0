@@ -1686,7 +1686,7 @@ void TypeChecker::dump_symbol_table(std::ostream &os) const {
 void TypeChecker::dump_symbols_json(std::ostream &os) const {
   os << "[";
   bool first = true;
-  for (const SymbolRecord &record : impl_->recorded_symbols) {
+  for (const Impl::SymbolRecord &record : impl_->recorded_symbols) {
     if (!first) {
       os << ",";
     }

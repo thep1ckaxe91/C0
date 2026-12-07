@@ -464,14 +464,14 @@ int main(int argc, char *argv[]) {
   if (!driver.ast() || !type_checker.check(*driver.ast())) {
     driver.print_diagnostics(std::cerr);
     if (default_mode) {
+      std::vector<c0::ErrorDiagnostic> failure_errors;
+      if (!driver.has_errors()) {
+        failure_errors.push_back(
+            {c0::ErrorCode::SEM, filepath, {0, 0},
+             "Type checking failed."});
+      }
       write_default_log(
-          filepath, false, &driver,
-          driver.has_errors()
-              ? std::vector<c0::ErrorDiagnostic>{}
-              : std::vector<c0::ErrorDiagnostic>{c0::ErrorDiagnostic{
-                    c0::ErrorCode::SEM, filepath, {0, 0},
-                    "Type checking failed."}},
-          true, &type_checker);
+          filepath, false, &driver, failure_errors, true, &type_checker);
     }
     return 1;
   }
