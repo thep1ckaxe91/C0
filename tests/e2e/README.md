@@ -9,13 +9,13 @@ use exit code `1`.
 
 These fixtures cover language expressions and control flow, allocations and
 aggregates, function pointers and lambdas, standard libraries, an optimization
-comparison input, and runtime failures. `opt_const_fold.c0` is intended to be
-compiled both with and without optimization when an optimizing backend is
-available.
+comparison input, and runtime failures (`assert`, `error`, division by zero,
+null pointer dereference, negative index, and out-of-bounds access).
 
-The current `c0c` command-line tool only parses and typechecks C0. Run the
-frontend acceptance check from the repository root with:
+Run the full E2E verification harness (LLVM `opt -passes=verify`, `--emit-asm`,
+and native execution comparing both unoptimized and `--opt` builds against
+`.stdout`/`.exit`) from the repository root with:
 
 ```sh
-for file in tests/e2e/*.c0; do ./build/debug/c0c "$file" || exit 1; done
+make e2e
 ```
