@@ -21,7 +21,6 @@ source.c0
 - `include/c0/codegen/`, `src/codegen/` — Textual LLVM 23 IR emitter (`llvm_emitter.cpp`)
 - `runtime/` — C11 runtime primitives, trap guards, and all 8 C0 standard libraries (`c0_runtime.h`, `c0_runtime.c`)
 - `tests/` — Unit tests (`test_arena`, `test_runtime`, `test_semantics`, `test_tac`), 21 valid / 55 invalid frontend tests, and 10 end-to-end compile-and-run fixtures (`tests/e2e/`)
-- `scripts/` — Reproducible submission artifact exporter (`export_btl02_samples.sh`)
 
 ### Prerequisites
 
@@ -80,9 +79,3 @@ make clean          # Remove build/ and perf_data/ directories
 | `-o <path>` | Write output file for `--emit-*`, or link ELF executable with `runtime/c0_runtime.c` |
 | `--runtime <path>` | Override default `runtime/` directory or `c0_runtime.c` file when linking |
 | `--benchmark <N>` | Run parsing and typechecking `N` times in-process for profiling |
-
-### Exporting Sample Outputs
-
-```bash
-./scripts/export_btl02_samples.sh ./submission_samples
-```
