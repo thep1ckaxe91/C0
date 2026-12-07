@@ -126,13 +126,13 @@ static bool parse_c0_char(const char* text, size_t len, char& out, std::string& 
     "*"                 { /* ignore lone asterisk */ }
     "/"                 { /* ignore lone slash */ }
     <<EOF>>             {
-                            yyextra->report_error(yyextra->comment_start_loc, "Unterminated delimited comment");
+                            yyextra->report_error(yyextra->comment_start_loc, "Unterminated delimited comment", c0::ErrorCode::LEX);
                             BEGIN(INITIAL);
                             return 0;
                         }
 }
 "*/"                    {
-                            yyextra->report_error({yylineno, yylloc->first_column}, "Unmatched closing comment '*/'");
+                            yyextra->report_error({yylineno, yylloc->first_column}, "Unmatched closing comment '*/'", c0::ErrorCode::LEX);
                         }
 
     /* --- Compiler Directives (#use) --- */
@@ -183,7 +183,7 @@ static bool parse_c0_char(const char* text, size_t len, char& out, std::string& 
                             char* endptr = nullptr;
                             unsigned long long val = std::strtoull(yytext, &endptr, 16);
                             if (errno == ERANGE || val > 0xFFFFFFFFULL) {
-                                yyextra->report_error({yylineno, yylloc->first_column}, "Hexadecimal constant out of range (must fit in 32 bits)");
+                                yyextra->report_error({yylineno, yylloc->first_column}, "Hexadecimal constant out of range (must fit in 32 bits)", c0::ErrorCode::LEX);
                                 yylval->int_val = 0;
                             } else {
                                 yylval->int_val = static_cast<int32_t>(static_cast<uint32_t>(val));
@@ -197,7 +197,7 @@ static bool parse_c0_char(const char* text, size_t len, char& out, std::string& 
                             unsigned long long val = std::strtoull(yytext, &endptr, 10);
                             // In C0, decimal range is 0 to 2^31 (2147483648)
                             if (errno == ERANGE || val > 2147483648ULL) {
-                                yyextra->report_error({yylineno, yylloc->first_column}, "Integer constant out of range (decimal constant must not exceed 2147483648)");
+                                yyextra->report_error({yylineno, yylloc->first_column}, "Integer constant out of range (decimal constant must not exceed 2147483648)", c0::ErrorCode::LEX);
                                 yylval->int_val = 0;
                             } else {
                                 yylval->int_val = static_cast<int32_t>(static_cast<uint32_t>(val));
@@ -209,7 +209,7 @@ static bool parse_c0_char(const char* text, size_t len, char& out, std::string& 
 \"([^"\\\n]|\\.)*\"     {
                             std::string out, err;
                             if (!parse_c0_string(yytext, yyleng, out, err)) {
-                                yyextra->report_error({yylineno, yylloc->first_column}, err);
+                                yyextra->report_error({yylineno, yylloc->first_column}, err, c0::ErrorCode::LEX);
                                 yylval->str_val = &yyextra->intern_string("");
                             } else {
                                 yylval->str_val = &yyextra->intern_string(std::move(out));
@@ -218,7 +218,7 @@ static bool parse_c0_char(const char* text, size_t len, char& out, std::string& 
                         }
 
 \"([^"\\\n]|\\.)*       {
-                            yyextra->report_error({yylineno, yylloc->first_column}, "Unterminated string literal");
+                            yyextra->report_error({yylineno, yylloc->first_column}, "Unterminated string literal", c0::ErrorCode::LEX);
                             yylval->str_val = &yyextra->intern_string("");
                             return TOKEN_STR_LIT;
                         }
@@ -228,7 +228,7 @@ static bool parse_c0_char(const char* text, size_t len, char& out, std::string& 
                             char c = 0;
                             std::string err;
                             if (!parse_c0_char(yytext, yyleng, c, err)) {
-                                yyextra->report_error({yylineno, yylloc->first_column}, err);
+                                yyextra->report_error({yylineno, yylloc->first_column}, err, c0::ErrorCode::LEX);
                                 yylval->char_val = 0;
                             } else {
                                 yylval->char_val = c;
@@ -237,7 +237,7 @@ static bool parse_c0_char(const char* text, size_t len, char& out, std::string& 
                         }
 
 '([^'\\\n]|\\.)*        {
-                            yyextra->report_error({yylineno, yylloc->first_column}, "Unterminated character literal");
+                            yyextra->report_error({yylineno, yylloc->first_column}, "Unterminated character literal", c0::ErrorCode::LEX);
                             yylval->char_val = 0;
                             return TOKEN_CHAR_LIT;
                         }
@@ -302,7 +302,7 @@ static bool parse_c0_char(const char* text, size_t len, char& out, std::string& 
 
     /* --- Illegal Characters --- */
 .                       {
-                            yyextra->report_error({yylineno, yylloc->first_column}, std::string("Unexpected character: '") + yytext + "'");
+                            yyextra->report_error({yylineno, yylloc->first_column}, std::string("Unexpected character: '") + yytext + "'", c0::ErrorCode::LEX);
                         }
 
 %%

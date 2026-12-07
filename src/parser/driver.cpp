@@ -25,14 +25,16 @@ bool parse_raw_file(Driver &driver, const std::string &filepath) {
   FILE *fp = std::fopen(filepath.c_str(), "r");
   if (!fp) {
     driver.report_error(SourceLocation{1, 1},
-                        "Could not open file: " + filepath);
+                        "Could not open file: " + filepath,
+                        c0::ErrorCode::OTH);
     return false;
   }
 
   yyscan_t scanner;
   if (yylex_init_extra(&driver, &scanner) != 0) {
     std::fclose(fp);
-    driver.report_error(SourceLocation{1, 1}, "Failed to initialize scanner");
+    driver.report_error(SourceLocation{1, 1}, "Failed to initialize scanner",
+                        c0::ErrorCode::OTH);
     return false;
   }
 
@@ -52,7 +54,8 @@ bool parse_raw_string(Driver &driver, const std::string &code,
 
   yyscan_t scanner;
   if (yylex_init_extra(&driver, &scanner) != 0) {
-    driver.report_error(SourceLocation{1, 1}, "Failed to initialize scanner");
+    driver.report_error(SourceLocation{1, 1}, "Failed to initialize scanner",
+                        c0::ErrorCode::OTH);
     return false;
   }
 
@@ -198,7 +201,8 @@ bool expand_source(Driver &driver, const std::string &code,
     if (!std::filesystem::exists(included, file_error) || file_error) {
       driver.current_file = filepath;
       driver.report_error(SourceLocation{1, 1},
-                          "Could not resolve local #use file: " + included);
+                          "Could not resolve local #use file: " + included,
+                          c0::ErrorCode::OTH);
       success = false;
     } else if (!expand_file(driver, included, visited, directives,
                             declarations)) {
@@ -227,7 +231,8 @@ bool expand_source(Driver &driver, const std::string &code,
       if (saw_non_use) {
         driver.current_file = filepath;
         driver.report_error(decl->range.start,
-                            "#use directives must precede all other declarations");
+                            "#use directives must precede all other declarations",
+                            c0::ErrorCode::SYN);
         success = false;
       }
       directives.push_back(decl);
@@ -268,12 +273,14 @@ bool expand_file(Driver &driver, const std::string &filepath,
 Driver::Driver() : arena_(), symbols_(arena_), type_context_(arena_) {}
 Driver::~Driver() = default;
 
-void Driver::report_error(const SourceLocation &loc, const std::string &msg) {
-  diagnostics_.push_back({current_file, loc, msg});
+void Driver::report_error(const SourceLocation &loc, const std::string &msg,
+                          ErrorCode code) {
+  diagnostics_.push_back({code, current_file, loc, msg});
 }
 
-void Driver::report_error(int line, int col, const std::string &msg) {
-  report_error(SourceLocation{line, col}, msg);
+void Driver::report_error(int line, int col, const std::string &msg,
+                          ErrorCode code) {
+  report_error(SourceLocation{line, col}, msg, code);
 }
 
 void Driver::print_diagnostics(std::ostream &os) const {

@@ -18,6 +18,7 @@ public:
 
   bool check(Program &program);
   void dump_symbol_table(std::ostream &os) const;
+  void dump_symbols_json(std::ostream &os) const;
 
 private:
   struct Impl;

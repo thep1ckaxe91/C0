@@ -337,7 +337,8 @@ private:
           var.slot_id < num_slots_ && !state.must_init.test(var.slot_id)) {
         driver_.report_error(var.range.start,
                              "variable '" + var.name +
-                                 "' may be used uninitialized");
+                                 "' may be used uninitialized",
+                             c0::ErrorCode::SEM);
       }
       break;
     }
