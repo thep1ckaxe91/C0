@@ -27,7 +27,7 @@ VALID_TESTS       := $(wildcard tests/valid/*.c0)
 INVALID_TESTS     := $(wildcard tests/invalid/*.c0)
 ALL_TESTS         := $(VALID_TESTS) $(INVALID_TESTS)
 
-.PHONY: all debug release relwithdebinfo clean help
+.PHONY: all debug release relwithdebinfo e2e clean help
 
 all: release
 
@@ -95,6 +95,10 @@ relwithdebinfo:
 	@echo ""
 	@echo ">>> To inspect bottlenecks in Hotspot:"
 	@echo "    hotspot $(PERF_DIR)/<test_name>.data"
+
+e2e: debug
+	@echo "=== [E2E] Detailed E2E Verification Output ==="
+	@BUILD_DIR="$(DEBUG_DIR)" ./tests/test_e2e.sh
 
 # ------------------------------------------------------------------------------
 # Housekeeping

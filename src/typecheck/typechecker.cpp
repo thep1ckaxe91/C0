@@ -1165,6 +1165,7 @@ struct TypeChecker::Impl {
               fn_var->symbol_kind = SymbolKind::Function;
               fn_var->resolved_fn_def = found->def_node;
               fn_var->resolved_fn_decl = found->decl_node;
+              fn_var->is_library_fn = found->is_library;
               fn_var->sem_type = found->signature;
               unary.sem_type = types.get_pointer(found->signature);
               return unary.sem_type;
@@ -1277,6 +1278,7 @@ struct TypeChecker::Impl {
           var.symbol_kind = SymbolKind::Function;
           var.resolved_fn_def = fn->def_node;
           var.resolved_fn_decl = fn->decl_node;
+          var.is_library_fn = fn->is_library;
           var.sem_type = fn->signature;
           callee = fn->signature;
         } else {
@@ -1305,6 +1307,7 @@ struct TypeChecker::Impl {
           call.callee_symbol = var->symbol_id;
           call.resolved_fn_def = var->resolved_fn_def;
           call.resolved_fn_decl = var->resolved_fn_decl;
+          call.is_library_fn = var->is_library_fn;
         } else if (signature != nullptr) {
           call.call_kind = CallKind::IndirectFnPtr;
         }
