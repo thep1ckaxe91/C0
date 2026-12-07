@@ -1683,4 +1683,102 @@ void TypeChecker::dump_symbol_table(std::ostream &os) const {
   impl_->dump_symbol_table(os);
 }
 
+void TypeChecker::dump_symbols_json(std::ostream &os) const {
+  os << "[";
+  bool first = true;
+  for (const SymbolRecord &record : impl_->recorded_symbols) {
+    if (!first) {
+      os << ",";
+    }
+    first = false;
+
+    os << "{\"id\":\"";
+    for (unsigned char c : record.owner) {
+      switch (c) {
+      case '"': os << "\\\""; break;
+      case '\\': os << "\\\\"; break;
+      case '\b': os << "\\b"; break;
+      case '\f': os << "\\f"; break;
+      case '\n': os << "\\n"; break;
+      case '\r': os << "\\r"; break;
+      case '\t': os << "\\t"; break;
+      default:
+        if (c < 0x20) {
+          os << "\\u00";
+          const char hex[] = "0123456789abcdef";
+          os << hex[(c >> 4) & 0xf] << hex[c & 0xf];
+        } else {
+          os << static_cast<char>(c);
+        }
+      }
+    }
+    os << ".$" << record.slot_id << "\",\"name\":\"";
+    for (unsigned char c : record.name) {
+      switch (c) {
+      case '"': os << "\\\""; break;
+      case '\\': os << "\\\\"; break;
+      case '\b': os << "\\b"; break;
+      case '\f': os << "\\f"; break;
+      case '\n': os << "\\n"; break;
+      case '\r': os << "\\r"; break;
+      case '\t': os << "\\t"; break;
+      default:
+        if (c < 0x20) {
+          os << "\\u00";
+          const char hex[] = "0123456789abcdef";
+          os << hex[(c >> 4) & 0xf] << hex[c & 0xf];
+        } else {
+          os << static_cast<char>(c);
+        }
+      }
+    }
+    const std::string type = format_sem_type(record.type, impl_->symbols);
+    os << "\",\"type\":\"";
+    for (unsigned char c : type) {
+      switch (c) {
+      case '"': os << "\\\""; break;
+      case '\\': os << "\\\\"; break;
+      case '\b': os << "\\b"; break;
+      case '\f': os << "\\f"; break;
+      case '\n': os << "\\n"; break;
+      case '\r': os << "\\r"; break;
+      case '\t': os << "\\t"; break;
+      default:
+        if (c < 0x20) {
+          os << "\\u00";
+          const char hex[] = "0123456789abcdef";
+          os << hex[(c >> 4) & 0xf] << hex[c & 0xf];
+        } else {
+          os << static_cast<char>(c);
+        }
+      }
+    }
+    os << "\",\"scope\":\"";
+    for (unsigned char c : record.owner) {
+      switch (c) {
+      case '"': os << "\\\""; break;
+      case '\\': os << "\\\\"; break;
+      case '\b': os << "\\b"; break;
+      case '\f': os << "\\f"; break;
+      case '\n': os << "\\n"; break;
+      case '\r': os << "\\r"; break;
+      case '\t': os << "\\t"; break;
+      default:
+        if (c < 0x20) {
+          os << "\\u00";
+          const char hex[] = "0123456789abcdef";
+          os << hex[(c >> 4) & 0xf] << hex[c & 0xf];
+        } else {
+          os << static_cast<char>(c);
+        }
+      }
+    }
+    os << ":S" << record.scope_depth << "\",\"line\":"
+       << (record.decl_loc.line > 0 ? std::to_string(record.decl_loc.line)
+                                    : "null")
+       << "}";
+  }
+  os << "]";
+}
+
 } // namespace c0

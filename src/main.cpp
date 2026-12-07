@@ -11,6 +11,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <string_view>
 #include <sys/types.h>
 #include <sys/wait.h>
 #include <unistd.h>
@@ -109,31 +110,6 @@ bool write_text_file(const std::string &path, const std::string &content) {
   return out.good();
 }
 
-std::string json_escape(const std::string &text) {
-  std::ostringstream out;
-  for (unsigned char ch : text) {
-    switch (ch) {
-    case '"': out << "\\\""; break;
-    case '\\': out << "\\\\"; break;
-    case '\b': out << "\\b"; break;
-    case '\f': out << "\\f"; break;
-    case '\n': out << "\\n"; break;
-    case '\r': out << "\\r"; break;
-    case '\t': out << "\\t"; break;
-    default:
-      if (ch < 0x20) {
-        out << "\\u";
-        const char hex[] = "0123456789abcdef";
-        out << hex[(ch >> 12) & 0xf] << hex[(ch >> 8) & 0xf]
-            << hex[(ch >> 4) & 0xf] << hex[ch & 0xf];
-      } else {
-        out << static_cast<char>(ch);
-      }
-    }
-  }
-  return out.str();
-}
-
 const char *error_code_name(c0::ErrorCode code) {
   switch (code) {
   case c0::ErrorCode::LEX: return "LEX";
@@ -148,12 +124,119 @@ const char *error_code_name(c0::ErrorCode code) {
   return "OTH";
 }
 
+void write_json_string(std::ostream &out, std::string_view text) {
+  out << '"';
+  for (unsigned char ch : text) {
+    switch (ch) {
+    case '"': out << "\\\""; break;
+    case '\\': out << "\\\\"; break;
+    case '\b': out << "\\b"; break;
+    case '\f': out << "\\f"; break;
+    case '\n': out << "\\n"; break;
+    case '\r': out << "\\r"; break;
+    case '\t': out << "\\t"; break;
+    default:
+      if (ch < 0x20) {
+        out << "\\u00";
+        const char hex[] = "0123456789abcdef";
+        out << hex[(ch >> 4) & 0xf] << hex[ch & 0xf];
+      } else {
+        out << static_cast<char>(ch);
+      }
+    }
+  }
+  out << '"';
+}
+
+const char *tac_op_name(c0::TacOp op) {
+  switch (op) {
+  case c0::TacOp::Copy: return "COPY";
+  case c0::TacOp::Add: return "ADD";
+  case c0::TacOp::Sub: return "SUB";
+  case c0::TacOp::Mul: return "MUL";
+  case c0::TacOp::Div: return "DIV";
+  case c0::TacOp::Mod: return "MOD";
+  case c0::TacOp::Shl: return "SHL";
+  case c0::TacOp::Shr: return "SHR";
+  case c0::TacOp::BitAnd: return "BIT_AND";
+  case c0::TacOp::BitXor: return "BIT_XOR";
+  case c0::TacOp::BitOr: return "BIT_OR";
+  case c0::TacOp::Eq: return "EQ";
+  case c0::TacOp::Ne: return "NE";
+  case c0::TacOp::Lt: return "LT";
+  case c0::TacOp::Le: return "LE";
+  case c0::TacOp::Gt: return "GT";
+  case c0::TacOp::Ge: return "GE";
+  case c0::TacOp::Neg: return "NEG";
+  case c0::TacOp::BitNot: return "BIT_NOT";
+  case c0::TacOp::LogNot: return "LOG_NOT";
+  case c0::TacOp::AddrOfFn: return "ADDR_OF_FN";
+  case c0::TacOp::Alloc: return "ALLOC";
+  case c0::TacOp::AllocArray: return "ALLOC_ARRAY";
+  case c0::TacOp::Load: return "LOAD";
+  case c0::TacOp::Store: return "STORE";
+  case c0::TacOp::FieldAddr: return "FIELD_ADDR";
+  case c0::TacOp::IndexAddr: return "INDEX_ADDR";
+  case c0::TacOp::Label: return "LABEL";
+  case c0::TacOp::Jump: return "GOTO";
+  case c0::TacOp::BranchIfTrue: return "IF_TRUE";
+  case c0::TacOp::BranchIfFalse: return "IF_FALSE";
+  case c0::TacOp::Param: return "PARAM";
+  case c0::TacOp::Call: return "CALL";
+  case c0::TacOp::CallIndirect: return "CALL_INDIRECT";
+  case c0::TacOp::Return: return "RETURN";
+  case c0::TacOp::Assert: return "ASSERT";
+  case c0::TacOp::Error: return "ERROR";
+  case c0::TacOp::Nop: return "NOP";
+  }
+  return "NOP";
+}
+
+void write_tac_operand(std::ostream &out, const c0::Operand &operand,
+                       const c0::SymbolTable &symbols) {
+  switch (operand.kind) {
+  case c0::OperandKind::None:
+    out << "null";
+    break;
+  case c0::OperandKind::Temp:
+    out << "\"t" << operand.id << "\"";
+    break;
+  case c0::OperandKind::Local:
+    out << "\"$" << operand.id << "\"";
+    break;
+  case c0::OperandKind::IntConst:
+    out << operand.int_val;
+    break;
+  case c0::OperandKind::BoolConst:
+    out << (operand.bool_val ? "true" : "false");
+    break;
+  case c0::OperandKind::CharConst:
+    write_json_string(out, std::string_view(&operand.char_val, 1));
+    break;
+  case c0::OperandKind::StringConst:
+    write_json_string(out, symbols.resolve(operand.sym_id));
+    break;
+  case c0::OperandKind::NullConst:
+    out << "\"NULL\"";
+    break;
+  case c0::OperandKind::FuncSymbol:
+    {
+      std::string value = "@" + std::string(symbols.resolve(operand.sym_id));
+      write_json_string(out, value);
+    }
+    break;
+  case c0::OperandKind::Label:
+    out << "\"L" << operand.id << "\"";
+    break;
+  }
+}
+
 void write_default_log(const std::string &filepath, bool success,
                        const c0::Driver *driver,
                        const std::vector<c0::ErrorDiagnostic> &errors,
-                       const std::string &tac_path = "",
-                       const std::string &ll_path = "",
-                       const std::string &binary_path = "") {
+                       bool semantic_ran,
+                       const c0::TypeChecker *type_checker,
+                       const c0::TacProgram *tac = nullptr) {
   namespace fs = std::filesystem;
   const fs::path input(filepath);
   fs::path log_path = input.parent_path();
@@ -161,39 +244,74 @@ void write_default_log(const std::string &filepath, bool success,
   log_path.replace_extension(".log");
 
   std::ostringstream json;
-  json << "{"
-       << "\"success\":" << (success ? "true" : "false") << ","
-       << "\"input\":\"" << json_escape(fs::absolute(input).lexically_normal().string()) << "\","
-       << "\"diagnostics\":[";
+  json << "{";
+  json << "\"source\":";
+  write_json_string(json, input.filename().string());
+  json << ",\"status\":\"" << (success ? "success" : "failed") << "\",\"errors\":[";
 
-  bool first = true;
+  bool first_error = true;
   if (driver) {
     for (const c0::ErrorDiagnostic &diag : driver->diagnostics()) {
-      if (!first) json << ",";
-      first = false;
-      json << "{"
-           << "\"code\":\"" << error_code_name(diag.code) << "\","
-           << "\"filename\":\"" << json_escape(diag.filename) << "\","
-           << "\"line\":" << (diag.location.line <= 0 ? "null" : std::to_string(diag.location.line)) << ","
-           << "\"column\":" << (diag.location.line <= 0 ? "null" : std::to_string(diag.location.col)) << ","
-           << "\"message\":\"" << json_escape(diag.message) << "\"}";
+      if (!first_error) json << ",";
+      first_error = false;
+      json << "{\"code\":\"" << error_code_name(diag.code)
+           << "\",\"line\":"
+           << (diag.location.line <= 0 ? "null" : std::to_string(diag.location.line))
+           << ",\"message\":";
+      write_json_string(json, diag.message);
+      json << "}";
     }
   }
   for (const c0::ErrorDiagnostic &error : errors) {
-    if (!first) json << ",";
-    first = false;
-    json << "{"
-         << "\"code\":\"" << error_code_name(error.code) << "\","
-         << "\"filename\":\"" << json_escape(error.filename) << "\","
-         << "\"line\":" << (error.location.line <= 0 ? "null" : std::to_string(error.location.line)) << ","
-         << "\"column\":" << (error.location.line <= 0 ? "null" : std::to_string(error.location.col)) << ","
-         << "\"message\":\"" << json_escape(error.message) << "\"}";
+    if (!first_error) json << ",";
+    first_error = false;
+    json << "{\"code\":\"" << error_code_name(error.code)
+         << "\",\"line\":"
+         << (error.location.line <= 0 ? "null" : std::to_string(error.location.line))
+         << ",\"message\":";
+    write_json_string(json, error.message);
+    json << "}";
   }
-  json << "],\"outputs\":{"
-       << "\"tac\":" << (tac_path.empty() ? "null" : "\"" + json_escape(tac_path) + "\"") << ","
-       << "\"ll\":" << (ll_path.empty() ? "null" : "\"" + json_escape(ll_path) + "\"") << ","
-       << "\"binary\":" << (binary_path.empty() ? "null" : "\"" + json_escape(binary_path) + "\"")
-       << "}}\n";
+  json << "],\"symbols\":";
+  if (!semantic_ran || type_checker == nullptr) {
+    json << "null";
+  } else {
+    type_checker->dump_symbols_json(json);
+  }
+
+  json << ",\"tac\":";
+  if (tac == nullptr) {
+    json << "null}";
+  } else {
+    json << "[";
+    bool first_quad = true;
+    for (const c0::TacFunction &function : tac->functions) {
+      if (!first_quad) json << ",";
+      first_quad = false;
+      json << "[\"FUNC\",";
+      write_json_string(json,
+                        driver ? std::string_view(
+                                     driver->symbols().resolve(function.name))
+                               : std::string_view());
+      json << ",null,null]";
+      for (const c0::Quad &quad : function.quads) {
+        if (quad.op == c0::TacOp::Nop) {
+          continue;
+        }
+        if (!first_quad) json << ",";
+        first_quad = false;
+        json << "[\"" << tac_op_name(quad.op) << "\",";
+        write_tac_operand(json, quad.arg1, driver->symbols());
+        json << ",";
+        write_tac_operand(json, quad.arg2, driver->symbols());
+        json << ",";
+        write_tac_operand(json, quad.result, driver->symbols());
+        json << "]";
+      }
+    }
+    json << "]}";
+  }
+  json << "\n";
 
   std::ofstream out(log_path, std::ios::binary | std::ios::trunc);
   if (!out.is_open()) {
@@ -325,7 +443,7 @@ int main(int argc, char *argv[]) {
   if (driver.has_errors()) {
     driver.print_diagnostics(std::cerr);
     if (default_mode) {
-      write_default_log(filepath, false, &driver, {});
+      write_default_log(filepath, false, &driver, {}, false, nullptr);
     }
     return 1;
   }
@@ -336,7 +454,8 @@ int main(int argc, char *argv[]) {
       write_default_log(filepath, false, &driver,
                         {c0::ErrorDiagnostic{
                             c0::ErrorCode::OTH, filepath, {0, 0},
-                            "Parsing failed without specific diagnostics."}});
+                            "Parsing failed without specific diagnostics."}},
+                        false, nullptr);
     }
     return 1;
   }
@@ -351,7 +470,8 @@ int main(int argc, char *argv[]) {
               ? std::vector<c0::ErrorDiagnostic>{}
               : std::vector<c0::ErrorDiagnostic>{c0::ErrorDiagnostic{
                     c0::ErrorCode::SEM, filepath, {0, 0},
-                    "Type checking failed."}});
+                    "Type checking failed."}},
+          true, &type_checker);
     }
     return 1;
   }
@@ -456,8 +576,7 @@ int main(int argc, char *argv[]) {
           {c0::ErrorCode::LLVM, filepath, {0, 0},
            "Failed to create temporary LLVM IR file."});
       write_default_log(filepath, false, &driver, default_errors,
-                        tac_ok ? tac_path.string() : "",
-                        ll_ok ? ll_path.string() : "", "");
+                        true, &type_checker, &tac);
     }
     return 1;
   }
@@ -504,9 +623,7 @@ int main(int argc, char *argv[]) {
     const bool overall_success =
         tac_ok && ll_ok && binary_ok && default_errors.empty();
     write_default_log(filepath, overall_success, &driver, default_errors,
-                      tac_ok ? tac_path.string() : "",
-                      ll_ok ? ll_path.string() : "",
-                      binary_ok ? binary_path.string() : "");
+                      true, &type_checker, &tac);
     return overall_success ? 0 : 1;
   }
 
