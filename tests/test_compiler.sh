@@ -64,6 +64,30 @@ if [[ -x "${BUILD_DIR}/test_semantics" ]]; then
     fi
 fi
 
+if [[ -x "${BUILD_DIR}/test_tac" ]]; then
+    TOTAL=$((TOTAL + 1))
+    if timeout 5s "${BUILD_DIR}/test_tac" > /dev/null 2>&1; then
+        echo -e "  [PASS] TAC & LLVM Backend unit tests"
+        PASSED=$((PASSED + 1))
+    else
+        echo -e "  ${RED}[FAIL]${NC} TAC & LLVM Backend unit tests failed"
+        FAILED=$((FAILED + 1))
+    fi
+fi
+
+# 4. Run Full End-to-End Backend & Native Execution Suite
+if [[ -x "${REPO_ROOT}/tests/test_e2e.sh" ]]; then
+    echo -e "\n${BLUE}[Phase 4] Running Full E2E LLVM IR + Native Binary Suite...${NC}"
+    TOTAL=$((TOTAL + 1))
+    if BUILD_DIR="$BUILD_DIR" COMPILER="$COMPILER" "${REPO_ROOT}/tests/test_e2e.sh"; then
+        echo -e "  [PASS] End-to-End compile & run suite"
+        PASSED=$((PASSED + 1))
+    else
+        echo -e "  ${RED}[FAIL]${NC} End-to-End compile & run suite failed"
+        FAILED=$((FAILED + 1))
+    fi
+fi
+
 # 1. Test Valid Snippets (Must exit 0)
 echo -e "\n${BLUE}[Phase 1] Testing Valid C0 Programs (Expect Exit Code 0)...${NC}"
 for file in "${REPO_ROOT}"/tests/valid/*.c0; do

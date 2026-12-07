@@ -229,6 +229,7 @@ public:
   SymbolKind symbol_kind{SymbolKind::Unresolved};
   const FnDef *resolved_fn_def{nullptr};
   const FnDecl *resolved_fn_decl{nullptr};
+  bool is_library_fn{false};
 
   VarExp(std::string n, SourceRange r = {})
       : Exp(ASTKind::VarExp, r), name(std::move(n)) {}
@@ -275,6 +276,7 @@ public:
   const FnDef *resolved_fn_def{nullptr};
   const FnDecl *resolved_fn_decl{nullptr};
   const LambdaExp *resolved_lambda{nullptr};
+  bool is_library_fn{false};
 
   CallExp(Exp *c, std::vector<Exp *> a, SourceRange r = {})
       : Exp(ASTKind::CallExp, r), callee(c), args(std::move(a)) {}

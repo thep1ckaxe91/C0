@@ -52,8 +52,7 @@ flex_target(
 
 add_flex_bison_dependency(C0Lexer C0Parser)
 
-set(SOURCES
-    src/main.cpp
+add_library(c0_core STATIC
     src/ast/ast.cpp
     src/memory/arena.cpp
     src/memory/symbol_table.cpp
@@ -61,27 +60,25 @@ set(SOURCES
     src/typecheck/type_context.cpp
     src/typecheck/definite_init.cpp
     src/typecheck/typechecker.cpp
+    src/ir/tac_gen.cpp
+    src/ir/tac_printer.cpp
+    src/ir/tac_opt.cpp
+    src/codegen/llvm_emitter.cpp
     ${BISON_C0Parser_OUTPUTS}
     ${FLEX_C0Lexer_OUTPUTS}
 )
 
-add_executable(c0c ${SOURCES})
+add_executable(c0c src/main.cpp)
+target_link_libraries(c0c PRIVATE c0_core)
+target_compile_definitions(c0c PRIVATE C0_RUNTIME_DIR="${CMAKE_CURRENT_SOURCE_DIR}/runtime")
 
 add_executable(test_arena tests/test_arena.cpp src/memory/arena.cpp)
 
 add_executable(test_runtime tests/test_runtime.c runtime/c0_runtime.c)
 target_compile_definitions(test_runtime PRIVATE C0_RUNTIME_NO_MAIN)
 
-add_executable(test_semantics
-    tests/test_semantics.cpp
-    src/ast/ast.cpp
-    src/memory/arena.cpp
-    src/memory/symbol_table.cpp
-    src/parser/driver.cpp
-    src/typecheck/type_context.cpp
-    src/typecheck/definite_init.cpp
-    src/typecheck/typechecker.cpp
-    ${BISON_C0Parser_OUTPUTS}
-    ${FLEX_C0Lexer_OUTPUTS}
-)
+add_executable(test_semantics tests/test_semantics.cpp)
+target_link_libraries(test_semantics PRIVATE c0_core)
 
+add_executable(test_tac tests/test_tac.cpp)
+target_link_libraries(test_tac PRIVATE c0_core)
