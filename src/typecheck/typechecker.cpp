@@ -149,7 +149,7 @@ struct TypeChecker::Impl {
   Program *current_program{nullptr};
 
   void report(const ASTNode &node, const std::string &message) {
-    driver.report_error(node.range.start, message);
+    driver.report_error(node.range.start, message, c0::ErrorCode::SEM);
   }
 
   template <typename Ptr>
@@ -267,7 +267,7 @@ struct TypeChecker::Impl {
     if (aliases[id] != nullptr || function_aliases[id] != nullptr) {
       driver.report_error(SourceLocation{1, 1},
                           "conflicting declaration for library type '" +
-                              alias_name + "'");
+                              alias_name + "'", c0::ErrorCode::SEM);
       return;
     }
 
@@ -301,7 +301,7 @@ struct TypeChecker::Impl {
     if (!TypeContext::same_type(existing.signature, signature)) {
       driver.report_error(SourceLocation{1, 1},
                           "conflicting declarations for library function '" +
-                              name + "'");
+                              name + "'", c0::ErrorCode::SEM);
       return;
     }
     existing.is_library = true;
@@ -616,7 +616,8 @@ struct TypeChecker::Impl {
         driver.report_error(SourceLocation{1, 1},
                             "library function '" +
                                 std::string(symbols.resolve(id)) +
-                                "' conflicts with a typedef name");
+                                "' conflicts with a typedef name",
+                            c0::ErrorCode::SEM);
       }
     }
 
@@ -695,7 +696,8 @@ struct TypeChecker::Impl {
         (main_id != kInvalidSymbol) ? find_function(main_id) : nullptr;
     if (main_info == nullptr || !main_info->defined) {
       driver.report_error(SourceLocation{1, 1},
-                          "program must define int main() with no arguments");
+                          "program must define int main() with no arguments",
+                          c0::ErrorCode::SEM);
       return false;
     }
     const SemType *sig = main_info->signature;
@@ -779,7 +781,8 @@ struct TypeChecker::Impl {
                               "' is not defined");
         } else {
           driver.report_error(SourceLocation{1, 1},
-                              "referenced function is not defined");
+                              "referenced function is not defined",
+                              c0::ErrorCode::SEM);
         }
       }
     }

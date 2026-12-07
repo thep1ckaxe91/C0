@@ -405,7 +405,8 @@ stmt:
   | ';'
     {
         driver->report_error(make_range(@$).start,
-                             "empty statements are not allowed; use an empty block");
+                             "empty statements are not allowed; use an empty block",
+                             c0::ErrorCode::SYN);
         $$ = nullptr;
     }
   | error ';'
@@ -706,5 +707,6 @@ any_ident:
 
 void yyerror(YYLTYPE* locp, yyscan_t scanner, c0::Driver* driver, const char* msg) {
     (void)scanner;
-    driver->report_error(locp->first_line, locp->first_column, msg);
+    driver->report_error(locp->first_line, locp->first_column, msg,
+                         c0::ErrorCode::SYN);
 }

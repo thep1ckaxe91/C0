@@ -11,7 +11,19 @@
 
 namespace c0 {
 
+enum class ErrorCode : uint8_t {
+    LEX = 0,
+    SYN,
+    AST,
+    SEM,
+    TAC,
+    LLVM,
+    OPT,
+    OTH
+};
+
 struct ErrorDiagnostic {
+    ErrorCode code{ErrorCode::OTH};
     std::string filename;
     SourceLocation location;
     std::string message;
@@ -25,8 +37,10 @@ public:
     bool parse_file(const std::string& filepath);
     bool parse_string(const std::string& code, const std::string& sourcename = "<input>");
 
-    void report_error(const SourceLocation& loc, const std::string& msg);
-    void report_error(int line, int col, const std::string& msg);
+    void report_error(const SourceLocation& loc, const std::string& msg,
+                      ErrorCode code = ErrorCode::OTH);
+    void report_error(int line, int col, const std::string& msg,
+                      ErrorCode code = ErrorCode::OTH);
 
     bool has_errors() const { return !diagnostics_.empty(); }
     size_t error_count() const { return diagnostics_.size(); }

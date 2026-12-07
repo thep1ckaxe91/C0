@@ -49,6 +49,9 @@ make clean          # Remove build/ and perf_data/ directories
 # Parse + typecheck only
 ./build/release/c0c tests/valid/08_typecheck.c0
 
+# Parse + typecheck only, also without default output files
+./build/release/c0c --no-emit tests/valid/08_typecheck.c0
+
 # Dump AST or Symbol Table
 ./build/release/c0c --dump-ast tests/valid/08_typecheck.c0
 ./build/release/c0c --dump-symtab tests/e2e/arithmetic_control.c0
@@ -74,6 +77,7 @@ make clean          # Remove build/ and perf_data/ directories
 | `--emit-tac` | Emit Dragon-Book TAC quadruples to stdout or `-o <path>` |
 | `--emit-llvm` | Emit LLVM 23 IR (`.ll`) to stdout or `-o <path>` |
 | `--emit-asm` | Compile LLVM IR via `llc` to x86-64 assembly (`.s`) |
+| `--no-emit` | Parse and typecheck only; write no output or log files |
 | `--opt` | Run fixed-point TAC optimizer passes prior to TAC/LLVM emission |
 | `--dump-opt-stats` | Print TAC optimization counters to stderr |
 | `-o <path>` | Write output file for `--emit-*`, or link ELF executable with `runtime/c0_runtime.c` |
