@@ -12,6 +12,7 @@
 #include <ostream>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
 namespace c0 {
@@ -78,6 +79,44 @@ std::string format_sem_type(const SemType *type,
   }
   }
   return "<unknown>";
+}
+
+void write_json_string(std::ostream &os, std::string_view text) {
+  os << '"';
+  for (unsigned char c : text) {
+    switch (c) {
+    case '"':
+      os << "\\\"";
+      break;
+    case '\\':
+      os << "\\\\";
+      break;
+    case '\b':
+      os << "\\b";
+      break;
+    case '\f':
+      os << "\\f";
+      break;
+    case '\n':
+      os << "\\n";
+      break;
+    case '\r':
+      os << "\\r";
+      break;
+    case '\t':
+      os << "\\t";
+      break;
+    default:
+      if (c < 0x20) {
+        static constexpr char kHex[] = "0123456789abcdef";
+        os << "\\u00" << kHex[(c >> 4) & 0xf] << kHex[c & 0xf];
+      } else {
+        os << static_cast<char>(c);
+      }
+      break;
+    }
+  }
+  os << '"';
 }
 
 } // namespace
@@ -1692,93 +1731,64 @@ void TypeChecker::dump_symbols_json(std::ostream &os) const {
     }
     first = false;
 
-    os << "{\"id\":\"";
-    for (unsigned char c : record.owner) {
-      switch (c) {
-      case '"': os << "\\\""; break;
-      case '\\': os << "\\\\"; break;
-      case '\b': os << "\\b"; break;
-      case '\f': os << "\\f"; break;
-      case '\n': os << "\\n"; break;
-      case '\r': os << "\\r"; break;
-      case '\t': os << "\\t"; break;
-      default:
-        if (c < 0x20) {
-          os << "\\u00";
-          const char hex[] = "0123456789abcdef";
-          os << hex[(c >> 4) & 0xf] << hex[c & 0xf];
-        } else {
-          os << static_cast<char>(c);
-        }
-      }
-    }
-    os << ".$" << record.slot_id << "\",\"name\":\"";
-    for (unsigned char c : record.name) {
-      switch (c) {
-      case '"': os << "\\\""; break;
-      case '\\': os << "\\\\"; break;
-      case '\b': os << "\\b"; break;
-      case '\f': os << "\\f"; break;
-      case '\n': os << "\\n"; break;
-      case '\r': os << "\\r"; break;
-      case '\t': os << "\\t"; break;
-      default:
-        if (c < 0x20) {
-          os << "\\u00";
-          const char hex[] = "0123456789abcdef";
-          os << hex[(c >> 4) & 0xf] << hex[c & 0xf];
-        } else {
-          os << static_cast<char>(c);
-        }
-      }
-    }
+    const std::string id_str =
+        record.owner + ".$" + std::to_string(record.slot_id);
     const std::string type = format_sem_type(record.type, impl_->symbols);
-    os << "\",\"type\":\"";
-    for (unsigned char c : type) {
-      switch (c) {
-      case '"': os << "\\\""; break;
-      case '\\': os << "\\\\"; break;
-      case '\b': os << "\\b"; break;
-      case '\f': os << "\\f"; break;
-      case '\n': os << "\\n"; break;
-      case '\r': os << "\\r"; break;
-      case '\t': os << "\\t"; break;
-      default:
-        if (c < 0x20) {
-          os << "\\u00";
-          const char hex[] = "0123456789abcdef";
-          os << hex[(c >> 4) & 0xf] << hex[c & 0xf];
-        } else {
-          os << static_cast<char>(c);
-        }
-      }
-    }
-    os << "\",\"scope\":\"";
-    for (unsigned char c : record.owner) {
-      switch (c) {
-      case '"': os << "\\\""; break;
-      case '\\': os << "\\\\"; break;
-      case '\b': os << "\\b"; break;
-      case '\f': os << "\\f"; break;
-      case '\n': os << "\\n"; break;
-      case '\r': os << "\\r"; break;
-      case '\t': os << "\\t"; break;
-      default:
-        if (c < 0x20) {
-          os << "\\u00";
-          const char hex[] = "0123456789abcdef";
-          os << hex[(c >> 4) & 0xf] << hex[c & 0xf];
-        } else {
-          os << static_cast<char>(c);
-        }
-      }
-    }
-    os << ":S" << record.scope_depth << "\",\"line\":"
+    const std::string scope_str =
+        record.owner + ":S" + std::to_string(record.scope_depth);
+
+    os << "{\"id\":";
+    write_json_string(os, id_str);
+    os << ",\"name\":";
+    write_json_string(os, record.name);
+    os << ",\"type\":";
+    write_json_string(os, type);
+    os << ",\"scope\":";
+    write_json_string(os, scope_str);
+    os << ",\"line\":"
        << (record.decl_loc.line > 0 ? std::to_string(record.decl_loc.line)
                                     : "null")
        << "}";
   }
   os << "]";
+}
+
+void write_json_string(std::ostream &os, std::string_view text) {
+  os << '"';
+  for (unsigned char c : text) {
+    switch (c) {
+    case '"':
+      os << "\\\"";
+      break;
+    case '\\':
+      os << "\\\\";
+      break;
+    case '\b':
+      os << "\\b";
+      break;
+    case '\f':
+      os << "\\f";
+      break;
+    case '\n':
+      os << "\\n";
+      break;
+    case '\r':
+      os << "\\r";
+      break;
+    case '\t':
+      os << "\\t";
+      break;
+    default:
+      if (c < 0x20) {
+        static constexpr char kHex[] = "0123456789abcdef";
+        os << "\\u00" << kHex[(c >> 4) & 0xf] << kHex[c & 0xf];
+      } else {
+        os << static_cast<char>(c);
+      }
+      break;
+    }
+  }
+  os << '"';
 }
 
 } // namespace c0

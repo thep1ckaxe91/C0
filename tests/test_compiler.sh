@@ -259,6 +259,22 @@ else
     FAILED=$((FAILED + 1))
 fi
 
+TOTAL=$((TOTAL + 1))
+cp "${REPO_ROOT}/tests/e2e/opt_const_fold.c0" "${TMP_DIR}/sample.dotted.c0"
+if timeout 15s "$COMPILER" "${TMP_DIR}/sample.dotted.c0" > /dev/null 2> "${TMP_DIR}/sample.dotted.err" &&
+   [[ -f "${TMP_DIR}/sample.dotted.tac" ]] &&
+   [[ -f "${TMP_DIR}/sample.dotted.ll" ]] &&
+   [[ -f "${TMP_DIR}/sample.dotted.log" ]] &&
+   [[ -x "${TMP_DIR}/sample.dotted" ]] &&
+   python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); assert d["source"]=="sample.dotted.c0" and d["status"]=="success"' "${TMP_DIR}/sample.dotted.log"; then
+    echo -e "  [PASS] Dotted input filename preserves full stem in outputs"
+    PASSED=$((PASSED + 1))
+else
+    echo -e "  ${RED}[FAIL]${NC} Dotted input filename output check failed"
+    cat "${TMP_DIR}/sample.dotted.err"
+    FAILED=$((FAILED + 1))
+fi
+
 # Summary
 echo -e "\n${BLUE}=== Summary ===${NC}"
 echo -e "Total:  $TOTAL"

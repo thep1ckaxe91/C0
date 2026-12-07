@@ -239,8 +239,7 @@ void write_default_log(const std::string &filepath, bool success,
                        const c0::TacProgram *tac = nullptr) {
   namespace fs = std::filesystem;
   const fs::path input(filepath);
-  fs::path log_path = input.parent_path();
-  log_path /= input.stem();
+  fs::path log_path(filepath);
   log_path.replace_extension(".log");
 
   std::ostringstream json;

@@ -46,10 +46,10 @@ make clean          # Remove build/ and perf_data/ directories
 ### Usage
 
 ```bash
-# Parse + typecheck only
-./build/release/c0c tests/valid/08_typecheck.c0
+# Default compilation: emits test.tac, test.ll, test.log (JSON), and native binary test
+./build/release/c0c tests/e2e/arithmetic_control.c0
 
-# Parse + typecheck only, also without default output files
+# Parse + typecheck only, without default output files
 ./build/release/c0c --no-emit tests/valid/08_typecheck.c0
 
 # Dump AST or Symbol Table
