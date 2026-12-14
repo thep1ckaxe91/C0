@@ -326,9 +326,9 @@ bool fold_and_simplify_quad(Quad &q, TacOptStats &stats) {
   if (q.arg1.kind == OperandKind::NullConst &&
       q.arg2.kind == OperandKind::NullConst &&
       (q.op == TacOp::Eq || q.op == TacOp::Ne)) {
-    q.op = TacOp::Copy;
     q.arg1 = Operand::bool_const(q.op == TacOp::Eq, q.result.type);
     q.arg2 = Operand::none();
+    q.op = TacOp::Copy; 
     ++stats.folded_constants;
     return true;
   }
